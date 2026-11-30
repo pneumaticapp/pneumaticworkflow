@@ -1191,3 +1191,82 @@ def test_complete__required_field_show_rule_hidden__ok(api_client):
 
     # assert
     assert response.status_code == status.HTTP_200_OK
+
+
+def test_complete__required_field_show_rule_hidden_empty_str__ok(
+    api_client,
+):
+
+    """ Required field kept hidden by a Show rule does not block
+        completion when the client sends an empty string for it. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-h',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    required_field = TaskField.objects.create(
+        name='Must fill',
+        api_name='must-fill-h',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_required=True,
+        is_hidden=True,
+        value='',
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=required_field,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='ruleset-show-hidden',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='group-or-hidden',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='group-and-hidden',
+    )
+    api_client.token_authenticate(owner)
+
+    # act — trigger != 'show' → required_field stays hidden
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={
+            'output': {
+                source_field.api_name: 'no',
+                required_field.api_name: '',
+            },
+        },
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+    required_field.refresh_from_db()
+    assert required_field.is_hidden is True
+    assert required_field.value == ''
+    source_field.refresh_from_db()
+    assert source_field.value == 'no'
