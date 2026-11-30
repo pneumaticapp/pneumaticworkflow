@@ -687,7 +687,20 @@ class TemplateViewSet(
     @extend_schema(
         tags=['Templates'],
         summary='Run workflow from template',
-        description=ACCESS_TEMPLATE_ACCESS,
+        description=with_access_text(
+            'Starts a workflow from the template. Build `kickoff` keyed '
+            'by field `api_name`. Read kickoff metadata from '
+            'GET /templates?is_active=true&search=<template name> '
+            '(matching item `kickoff.fields[]`: `api_name`, `type`, '
+            '`is_required`, `selections` as value strings, `dataset`). '
+            'Template owners can also use GET /templates/{id}, where '
+            '`selections` is a list of objects with a `value` key. '
+            'Upload files first and use the returned `public_url` in '
+            'Markdown links. Value formats: see "Field values" in the '
+            'API description. On HTTP 400, read `details.api_name`. '
+            'Request examples below show kickoff field types.',
+            ACCESS_TEMPLATE_ACCESS,
+        ),
         request=WorkflowCreateSerializer,
         examples=[
             WORKFLOW_RUN_EXAMPLE,
