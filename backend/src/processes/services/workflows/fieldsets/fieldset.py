@@ -84,7 +84,10 @@ class FieldSetService(BaseModelService):
                 instance_template=ruleset_template,
                 fieldset=self.instance,
                 workflow=self.instance.workflow,
-                skip_validation=kwargs.get('skip_value', False),
+                skip_validation=kwargs.get(
+                    'skip_validation',
+                    kwargs.get('skip_value', False),
+                ),
             )
 
     def _create_related(self, instance_template: FieldsetTemplate, **kwargs):

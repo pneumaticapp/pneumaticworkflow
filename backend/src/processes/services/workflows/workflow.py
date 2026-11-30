@@ -29,6 +29,9 @@ from src.processes.services.tasks.fields.field_ruleset_check import (
     FieldRuleCheckService,
 )
 from src.processes.services.tasks.task import TaskService
+from src.processes.services.workflows.fieldsets.fieldset import (
+    FieldSetService,
+)
 from src.processes.services.templates.integrations import (
     TemplateIntegrationsService,
 )
@@ -208,6 +211,7 @@ class WorkflowService(
             )
         self.update_owners()
         self.apply_field_rulesets()
+        self._validate_kickoff_fieldset_rules()
 
         # Update attachments for workflow
         refresh_attachments(self.instance, self.user)
@@ -272,6 +276,27 @@ class WorkflowService(
                     field_api_name=field.api_name,
                     message=str(messages.MSG_PW_0023),
                 )
+
+    def _validate_kickoff_fieldset_rules(self) -> None:
+
+        """ Sum rules run after show rules have stored is_hidden.
+            Task fieldsets stay out of this pass: they are empty
+            until the task is completed. """
+
+        kickoff = self.instance.kickoff_instance
+        if kickoff is None:
+            return
+        fieldsets = kickoff.fieldsets.filter(
+            rulesets__isnull=False,
+        ).distinct()
+        for fieldset in fieldsets:
+            service = FieldSetService(
+                user=self.user,
+                instance=fieldset,
+                is_superuser=self.is_superuser,
+                auth_type=self.auth_type,
+            )
+            service.validate_rules()
 
     @staticmethod
     def _is_field_in_scope(
@@ -372,6 +397,7 @@ class WorkflowService(
             if update_kickoff_kwargs:
                 self._update_kickoff_value(**update_kickoff_kwargs)
                 self.apply_field_rulesets()
+                self._validate_kickoff_fieldset_rules()
                 if contains_fields_vars(self.instance.name_template):
                     fields_values = (
                         self.instance.get_kickoff_fields_values()

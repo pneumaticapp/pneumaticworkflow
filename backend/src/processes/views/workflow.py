@@ -92,6 +92,7 @@ from src.processes.services.events import CommentService
 from src.processes.services.exceptions import (
     CommentServiceException,
     FieldRuleCheckServiceException,
+    FieldsetServiceException,
     WorkflowActionServiceException,
 )
 
@@ -382,6 +383,8 @@ class WorkflowViewSet(
                 message=ex.message,
                 api_name=ex.field_api_name,
             )
+        except FieldsetServiceException as ex:
+            raise_validation_error(message=ex.message)
         AnalyticService.workflows_updated(
             workflow=workflow,
             auth_type=request.token_type,

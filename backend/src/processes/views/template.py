@@ -126,6 +126,7 @@ from src.processes.services.clone import (
 )
 from src.processes.services.exceptions import (
     FieldRuleCheckServiceException,
+    FieldsetServiceException,
     OpenAiServiceException,
     TemplatePresetServiceException,
     TemplateServiceException,
@@ -731,6 +732,8 @@ class TemplateViewSet(
                 message=ex.message,
                 api_name=ex.field_api_name,
             )
+        except FieldsetServiceException as ex:
+            raise_validation_error(message=ex.message)
 
         workflow_action_service = WorkflowActionService(
             workflow=workflow,

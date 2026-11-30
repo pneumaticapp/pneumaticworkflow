@@ -2,7 +2,6 @@
 from datetime import timedelta
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
 
 import pytest
 from zoneinfo import ZoneInfo
@@ -59,9 +58,8 @@ from src.processes.services.events import (
     WorkflowEventService,
 )
 from src.processes.models.templates.owner import TemplateOwner
-from src.processes.serializers.workflows.kickoff_value import (
-    KickoffValueSerializer,
-)
+from src.processes.services.exceptions import FieldsetServiceException
+from src.processes.services.workflows.workflow import WorkflowService
 from src.processes.tests.fixtures import (
     create_test_account,
     create_test_admin,
@@ -560,7 +558,7 @@ class TestPartialUpdateWorkflow:
     ):
         """
         Field updates and fieldset ruleset validation run in one transaction.
-        If validate_rules fails, earlier TaskField values are not persisted.
+        If the sum check fails, earlier TaskField values are not persisted.
         """
         # arrange
         account = create_test_account()
@@ -589,25 +587,24 @@ class TestPartialUpdateWorkflow:
         )
         ruleset = fieldset.rulesets.first()
         ruleset.fields.add(field_1, field_2)
-        serializer = KickoffValueSerializer(
-            instance=kickoff,
-            data={
-                'fields_data': {
-                    field_1.api_name: 70,
-                    field_2.api_name: 40,
-                },
-            },
-            partial=True,
-            context={'user': user},
+        service = WorkflowService(
+            instance=workflow,
+            user=user,
         )
-        serializer.is_valid(raise_exception=True)
 
         # act
-        with pytest.raises(ValidationError) as ex:
-            serializer.save()
+        with pytest.raises(FieldsetServiceException) as ex:
+            service.update(
+                validated_data={
+                    'kickoff': {
+                        field_1.api_name: 70,
+                        field_2.api_name: 40,
+                    },
+                },
+            )
 
         # assert
-        assert ex.value.detail['message'] == MSG_FS_0002('100')
+        assert ex.value.message == MSG_FS_0002('100')
         field_1.refresh_from_db()
         field_2.refresh_from_db()
         assert field_1.value == '60'
