@@ -286,6 +286,8 @@ class WorkflowService(
                 field.is_required
                 and not field.is_hidden
                 and not field.value
+                and not field.user_id
+                and not field.group_id
             ):
                 raise FieldRuleCheckServiceException(
                     field_api_name=field.api_name,

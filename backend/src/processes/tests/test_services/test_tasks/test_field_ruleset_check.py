@@ -616,6 +616,154 @@ class TestFieldRuleCheckService:
             'Value must be greater than 0'
         )
 
+    def test_validator__non_required_user_with_id__validated(self):
+
+        """Non-required User field with empty value but filled
+        user_id is treated as filled → validator must run."""
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        workflow = create_test_workflow(
+            user=user, tasks_count=1,
+        )
+        task = workflow.tasks.first()
+        trigger = TaskField.objects.create(
+            name='Trigger',
+            api_name='trigger-1',
+            type=FieldType.STRING,
+            value='blocked',
+            workflow=workflow,
+            task=task,
+            account=account,
+        )
+        user_field = TaskField.objects.create(
+            name='Assignee',
+            api_name='assignee-1',
+            type=FieldType.USER,
+            value='',
+            user_id=user.id,
+            is_required=False,
+            workflow=workflow,
+            task=task,
+            account=account,
+        )
+        ruleset = FieldRuleSet.objects.create(
+            account=account,
+            workflow=workflow,
+            field=user_field,
+            name='Must not be blocked',
+            type=FieldRuleType.VALIDATOR,
+            message='Blocked user',
+            order=1,
+            api_name='rs-val-user-1',
+        )
+        group_or = FieldRuleGroupOr.objects.create(
+            account=account,
+            workflow=workflow,
+            ruleset=ruleset,
+            api_name='gor-val-user-1',
+        )
+        FieldRuleGroupAnd.objects.create(
+            account=account,
+            workflow=workflow,
+            group_or=group_or,
+            field=trigger.api_name,
+            operator=FieldRuleOperator.NOT_EQUAL,
+            value='blocked',
+            api_name='gand-val-user-1',
+        )
+
+        # act & assert — validator runs, condition fails → raise
+        with pytest.raises(
+            FieldRuleCheckServiceException,
+        ) as exc_info:
+            FieldRuleCheckService(
+                ruleset.field, user.timezone,
+            ).apply_rulesets(
+                [ruleset],
+                fields_by_api_name=field_map(
+                    trigger, user_field,
+                ),
+            )
+
+        assert exc_info.value.field_api_name == 'assignee-1'
+
+    def test_validator__non_required_user_with_group_id__validated(
+        self,
+    ):
+
+        """Non-required User field with empty value but filled
+        group_id is treated as filled → validator must run."""
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        workflow = create_test_workflow(
+            user=user, tasks_count=1,
+        )
+        task = workflow.tasks.first()
+        trigger = TaskField.objects.create(
+            name='Trigger',
+            api_name='trigger-2',
+            type=FieldType.STRING,
+            value='blocked',
+            workflow=workflow,
+            task=task,
+            account=account,
+        )
+        group_field = TaskField.objects.create(
+            name='Team',
+            api_name='team-1',
+            type=FieldType.USER,
+            value='',
+            group_id=999,
+            is_required=False,
+            workflow=workflow,
+            task=task,
+            account=account,
+        )
+        ruleset = FieldRuleSet.objects.create(
+            account=account,
+            workflow=workflow,
+            field=group_field,
+            name='Must not be blocked',
+            type=FieldRuleType.VALIDATOR,
+            message='Blocked group',
+            order=1,
+            api_name='rs-val-grp-1',
+        )
+        group_or = FieldRuleGroupOr.objects.create(
+            account=account,
+            workflow=workflow,
+            ruleset=ruleset,
+            api_name='gor-val-grp-1',
+        )
+        FieldRuleGroupAnd.objects.create(
+            account=account,
+            workflow=workflow,
+            group_or=group_or,
+            field=trigger.api_name,
+            operator=FieldRuleOperator.NOT_EQUAL,
+            value='blocked',
+            api_name='gand-val-grp-1',
+        )
+
+        # act & assert — validator runs, condition fails → raise
+        with pytest.raises(
+            FieldRuleCheckServiceException,
+        ) as exc_info:
+            FieldRuleCheckService(
+                ruleset.field, user.timezone,
+            ).apply_rulesets(
+                [ruleset],
+                fields_by_api_name=field_map(
+                    trigger, group_field,
+                ),
+            )
+
+        assert exc_info.value.field_api_name == 'team-1'
+
     def test_validator_rule__empty_groups_and__passes(self):
 
         """ An OR group with no AND predicates satisfies the validator. """

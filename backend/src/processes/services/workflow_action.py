@@ -1301,6 +1301,8 @@ class WorkflowActionService:
                     Q(fieldset__task=task) | Q(task=task),
                     is_required=True,
                     is_hidden=False,
+                    user_id__isnull=True,
+                    group_id__isnull=True,
                 )
                 .filter(Q(value__isnull=True) | Q(value=''))
                 .first()

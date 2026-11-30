@@ -18,6 +18,9 @@ from src.processes.models.workflows.fields import (
     FieldRuleSet,
     TaskField,
 )
+from src.processes.services.exceptions import (
+    FieldRuleCheckServiceException,
+)
 from src.processes.services.tasks.task import TaskService
 from src.processes.services.workflows.workflow import WorkflowService
 from src.processes.tests.fixtures import (
@@ -947,3 +950,227 @@ def test_apply_field_rulesets__no_rulesets_in_db__ok():
     # assert
     hidden_field.refresh_from_db()
     assert hidden_field.is_hidden is False
+
+
+def test_apply_field_rulesets__user_field_with_user_id__no_error():
+
+    """
+
+    Required visible User field with empty value but filled
+    user_id must NOT raise FieldRuleCheckServiceException.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    kickoff = workflow.kickoff_instance
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-1',
+        type=FieldType.STRING,
+        value='yes',
+        workflow=workflow,
+        kickoff=kickoff,
+        account=account,
+    )
+    user_field = TaskField.objects.create(
+        name='Assignee',
+        api_name='assignee-1',
+        type=FieldType.USER,
+        is_required=True,
+        value='',
+        user_id=owner.id,
+        workflow=workflow,
+        kickoff=kickoff,
+        account=account,
+        is_hidden=False,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=user_field,
+        name='Show when trigger=yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-user-1',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-user-1',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-user-1',
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act — must not raise
+    service.apply_field_rulesets()
+
+    # assert
+    user_field.refresh_from_db()
+    assert user_field.is_hidden is False
+    assert user_field.user_id == owner.id
+
+
+def test_apply_field_rulesets__user_field_empty__raises():
+
+    """
+
+    Required visible User field with empty value AND no user_id
+    must raise FieldRuleCheckServiceException.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    kickoff = workflow.kickoff_instance
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-2',
+        type=FieldType.STRING,
+        value='yes',
+        workflow=workflow,
+        kickoff=kickoff,
+        account=account,
+    )
+    user_field = TaskField.objects.create(
+        name='Assignee',
+        api_name='assignee-2',
+        type=FieldType.USER,
+        is_required=True,
+        value='',
+        user_id=None,
+        workflow=workflow,
+        kickoff=kickoff,
+        account=account,
+        is_hidden=False,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=user_field,
+        name='Show when trigger=yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-user-2',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-user-2',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-user-2',
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    with pytest.raises(FieldRuleCheckServiceException):
+        service.apply_field_rulesets()
+
+
+def test_apply_field_rulesets__user_field_with_group_id__no_error():
+
+    """
+
+    Required visible User field with empty value but filled
+    group_id must NOT raise FieldRuleCheckServiceException.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    kickoff = workflow.kickoff_instance
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-3',
+        type=FieldType.STRING,
+        value='yes',
+        workflow=workflow,
+        kickoff=kickoff,
+        account=account,
+    )
+    group_field = TaskField.objects.create(
+        name='Team',
+        api_name='team-1',
+        type=FieldType.USER,
+        is_required=True,
+        value='',
+        group_id=999,
+        workflow=workflow,
+        kickoff=kickoff,
+        account=account,
+        is_hidden=False,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=group_field,
+        name='Show when trigger=yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-grp-1',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-grp-1',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-grp-1',
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act — must not raise
+    service.apply_field_rulesets()
+
+    # assert
+    group_field.refresh_from_db()
+    assert group_field.is_hidden is False
+    assert group_field.group_id == 999

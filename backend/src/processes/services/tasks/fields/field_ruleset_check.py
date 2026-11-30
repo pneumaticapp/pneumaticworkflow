@@ -418,7 +418,12 @@ class FieldRuleCheckService:
             Non-required fields with no value are skipped: validators
             only apply when the user actually filled the field. """
 
-        if not self.field.is_required and not self.field.value:
+        if (
+            not self.field.is_required
+            and not self.field.value
+            and not self.field.user_id
+            and not self.field.group_id
+        ):
             return
 
         is_satisfied = self._check_ruleset_condition(
