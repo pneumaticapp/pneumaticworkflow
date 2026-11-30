@@ -234,8 +234,6 @@ class WorkflowService(
         if rulesets is None:
             rulesets = self.instance.field_rulesets.for_kickoff().with_groups()
         rulesets = list(rulesets)
-        if not rulesets:
-            return
         user = self.user or self.instance.account.get_owner()
         fields_by_api_name = {
             field.api_name: field
@@ -255,12 +253,29 @@ class WorkflowService(
             )
             if field.is_hidden != was_hidden:
                 fields_to_update.append(field)
+
+        # Unhide fields whose Show rulesets were all removed:
+        # they keep is_hidden=True but no longer appear in
+        # rules_by_field, so apply_rulesets never resets them.
+        fields_with_show = {
+            field_id
+            for field_id, rules in rules_by_field.items()
+            if any(r.type_show for r in rules)
+        }
+        for field in fields_by_api_name.values():
+            if (
+                field.is_hidden
+                and field.id not in fields_with_show
+            ):
+                field.is_hidden = False
+                fields_to_update.append(field)
+
         if fields_to_update:
             TaskField.objects.bulk_update(
                 fields_to_update, ['is_hidden'],
             )
-        for field_rules in rules_by_field.values():
-            if not any(r.type_show for r in field_rules):
+        for field_id, field_rules in rules_by_field.items():
+            if field_id not in fields_with_show:
                 continue
             field = fields_by_api_name[
                 field_rules[0].field.api_name

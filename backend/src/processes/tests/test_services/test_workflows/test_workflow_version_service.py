@@ -5,6 +5,8 @@ from django.contrib.auth import get_user_model
 from src.authentication.enums import AuthTokenType
 from src.processes.enums import (
     ConditionAction,
+    FieldRuleOperator,
+    FieldRuleType,
     FieldType,
     OwnerRole,
     OwnerType,
@@ -17,6 +19,9 @@ from src.processes.models.templates.conditions import (
 )
 from src.processes.models.templates.fields import (
     FieldTemplate,
+    FieldTemplateRuleGroupAnd,
+    FieldTemplateRuleGroupOr,
+    FieldTemplateRuleSet,
     FieldTemplateSelection,
 )
 from src.processes.models.templates.owner import TemplateOwner
@@ -145,6 +150,10 @@ class TestWorkflowUpdateVersionService:
             'src.processes.services.workflow_action.WorkflowActionService'
             '.update_tasks_status',
         )
+        apply_field_rulesets_mock = mocker.patch(
+            'src.processes.services.workflows.workflow.'
+            'WorkflowService.apply_field_rulesets',
+        )
         is_superuser = False
         auth_type = AuthTokenType.USER
         version_service = WorkflowUpdateVersionService(
@@ -197,6 +206,7 @@ class TestWorkflowUpdateVersionService:
             sync=False,
         )
         update_tasks_status_mock.assert_called_once_with()
+        apply_field_rulesets_mock.assert_called_once_with()
         assert len(
             WorkflowPermissionService(workflow).get_users_with_change(),
         ) == 1
@@ -485,9 +495,10 @@ class TestWorkflowUpdateVersionService:
         assert kickoff_fields.filter(
             type=FieldType.TEXT,
         ).first().is_required is False
+        # No Show rulesets → apply_field_rulesets resets is_hidden
         assert kickoff_fields.filter(
             type=FieldType.TEXT,
-        ).first().is_hidden is True
+        ).first().is_hidden is False
         assert kickoff_fields.filter(
             type=FieldType.CHECKBOX,
         ).first().is_hidden is False
@@ -1313,3 +1324,124 @@ class TestWorkflowUpdateVersionService:
         workflow.refresh_from_db()
         assert workflow.name == old_wf_name
         assert workflow.name_template == old_wf_name
+
+    def test_update_from_version__show_removed__unhides(
+        self,
+    ):
+
+        """
+
+        Full bug-7B reproduction: field hidden by a Show
+        ruleset becomes visible after the ruleset is removed
+        from the template and the version is applied.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+        task_tpl = template.tasks.get(number=1)
+
+        # Add source + target fields to the template
+        source_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Source',
+            task=task_tpl,
+            template=template,
+            account=account,
+        )
+        target_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Target',
+            task=task_tpl,
+            template=template,
+            account=account,
+            is_hidden=True,
+        )
+
+        # Add Show ruleset to the template field
+        rs_tpl = FieldTemplateRuleSet.objects.create(
+            account=account,
+            template=template,
+            field=target_ft,
+            name='Show when yes',
+            type=FieldRuleType.SHOW,
+            order=1,
+            api_name='rs-show-tpl',
+        )
+        gor_tpl = FieldTemplateRuleGroupOr.objects.create(
+            account=account,
+            template=template,
+            ruleset=rs_tpl,
+            api_name='gor-tpl',
+        )
+        FieldTemplateRuleGroupAnd.objects.create(
+            account=account,
+            template=template,
+            group_or=gor_tpl,
+            field=source_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='yes',
+            api_name='gand-tpl',
+        )
+
+        # Version 1: template has the Show ruleset
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Verify: field is hidden (source empty → not 'yes')
+        task = workflow.tasks.get(number=1)
+        target = task.output.get(
+            api_name=target_ft.api_name,
+        )
+        assert target.is_hidden is True
+
+        # Remove the Show ruleset from the template
+        rs_tpl.delete()
+        target_ft.is_hidden = False
+        target_ft.save(update_fields=['is_hidden'])
+
+        # Version 2: template without the Show ruleset
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert
+        target.refresh_from_db()
+        assert target.is_hidden is False

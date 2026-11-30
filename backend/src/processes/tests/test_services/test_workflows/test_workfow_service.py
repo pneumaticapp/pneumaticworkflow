@@ -5,9 +5,19 @@ import pytest
 from django.utils import timezone
 
 from src.authentication.enums import AuthTokenType
-from src.processes.enums import FieldType
+from src.processes.enums import (
+    FieldRuleOperator,
+    FieldRuleType,
+    FieldType,
+)
 from src.processes.messages.workflow import MSG_PW_0091
 from src.processes.models.templates.fields import FieldTemplate
+from src.processes.models.workflows.fields import (
+    FieldRuleGroupAnd,
+    FieldRuleGroupOr,
+    FieldRuleSet,
+    TaskField,
+)
 from src.processes.services.tasks.task import TaskService
 from src.processes.services.workflows.workflow import WorkflowService
 from src.processes.tests.fixtures import (
@@ -542,3 +552,398 @@ def test_is_field_in_scope__no_fieldset_no_ids__kickoff_scope__false():
 def test_is_field_in_scope__no_fieldset_no_ids__task_scope__false():
     field = _FakeField()
     assert WorkflowService._is_field_in_scope(field, task_id=10) is False
+
+
+# --- apply_field_rulesets ---
+
+
+def test_apply_field_rulesets__show_removed__unhides():
+
+    """
+
+    Field hidden by a former Show ruleset is reset to visible
+    when all Show rulesets are deleted.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    source_field = TaskField.objects.create(
+        name='Source',
+        api_name='source-1',
+        type=FieldType.STRING,
+        value='no',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    target_field = TaskField.objects.create(
+        name='Target',
+        api_name='target-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=False,
+    )
+
+    # Create a Show ruleset → hide the field
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=target_field,
+        name='Show when yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-1',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-1',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-1',
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+    service.apply_field_rulesets()
+    target_field.refresh_from_db()
+    assert target_field.is_hidden is True
+
+    # Now delete the Show ruleset
+    ruleset.delete()
+
+    # act
+    service.apply_field_rulesets()
+
+    # assert
+    target_field.refresh_from_db()
+    assert target_field.is_hidden is False
+
+
+def test_apply_field_rulesets__empty_list__unhides_all():
+
+    """
+
+    Explicit empty rulesets list resets all stale hidden fields.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    hidden_field = TaskField.objects.create(
+        name='Stale hidden',
+        api_name='stale-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=True,
+    )
+    visible_field = TaskField.objects.create(
+        name='Visible',
+        api_name='visible-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=False,
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    service.apply_field_rulesets(rulesets=[])
+
+    # assert
+    hidden_field.refresh_from_db()
+    visible_field.refresh_from_db()
+    assert hidden_field.is_hidden is False
+    assert visible_field.is_hidden is False
+
+
+def test_apply_field_rulesets__show_not_met__stays_hidden():
+
+    """
+
+    Field with an active Show ruleset whose condition is not
+    satisfied stays hidden.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    source_field = TaskField.objects.create(
+        name='Source',
+        api_name='source-1',
+        type=FieldType.STRING,
+        value='no',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    target_field = TaskField.objects.create(
+        name='Target',
+        api_name='target-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=False,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=target_field,
+        name='Show when yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-1',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-1',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-1',
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    service.apply_field_rulesets()
+
+    # assert
+    target_field.refresh_from_db()
+    assert target_field.is_hidden is True
+
+
+def test_apply_field_rulesets__validator_only__unhides():
+
+    """
+
+    Field with only validator rulesets and is_hidden=True
+    is reset to visible (validators don't control visibility).
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    target_field = TaskField.objects.create(
+        name='Target',
+        api_name='target-1',
+        type=FieldType.NUMBER,
+        value='50',
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=True,
+    )
+    validator_ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=target_field,
+        name='Must be > 10',
+        type=FieldRuleType.VALIDATOR,
+        order=1,
+        api_name='rs-val-1',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=validator_ruleset,
+        api_name='gor-val-1',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=target_field.api_name,
+        operator=FieldRuleOperator.GREATER_THAN,
+        value='10',
+        api_name='gand-val-1',
+    )
+    rulesets = list(
+        workflow.field_rulesets
+        .for_kickoff()
+        .with_groups(),
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    service.apply_field_rulesets(rulesets=rulesets)
+
+    # assert
+    target_field.refresh_from_db()
+    assert target_field.is_hidden is False
+
+
+def test_apply_field_rulesets__mix__show_hidden_stale_unhidden():
+
+    """
+
+    Field A has a Show rule (not met) and stays hidden.
+    Field B was hidden but has no Show rules — reset to visible.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    source_field = TaskField.objects.create(
+        name='Source',
+        api_name='source-1',
+        type=FieldType.STRING,
+        value='no',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    field_a = TaskField.objects.create(
+        name='Field A',
+        api_name='field-a',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=False,
+    )
+    field_b = TaskField.objects.create(
+        name='Field B',
+        api_name='field-b',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=True,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=field_a,
+        name='Show A when yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-a',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-a',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-a',
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    service.apply_field_rulesets()
+
+    # assert
+    field_a.refresh_from_db()
+    field_b.refresh_from_db()
+    assert field_a.is_hidden is True
+    assert field_b.is_hidden is False
+
+
+def test_apply_field_rulesets__no_rulesets_in_db__ok():
+
+    """
+
+    No rulesets in DB, rulesets=None (default).
+    No error, stale hidden fields are reset.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    hidden_field = TaskField.objects.create(
+        name='Hidden',
+        api_name='hidden-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=True,
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    service.apply_field_rulesets()
+
+    # assert
+    hidden_field.refresh_from_db()
+    assert hidden_field.is_hidden is False
