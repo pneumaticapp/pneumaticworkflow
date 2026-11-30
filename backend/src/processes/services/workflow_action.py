@@ -1295,6 +1295,22 @@ class WorkflowActionService:
                 )
                 service.validate_rules()
 
+            required_empty_field = (
+                TaskField.objects
+                .filter(
+                    Q(fieldset__task=task) | Q(task=task),
+                    is_required=True,
+                    is_hidden=False,
+                )
+                .filter(Q(value__isnull=True) | Q(value=''))
+                .first()
+            )
+            if required_empty_field is not None:
+                raise exceptions.FieldRuleCheckServiceException(
+                    field_api_name=required_empty_field.api_name,
+                    message=str(messages.MSG_PW_0023),
+                )
+
             AnalyticService.task_completed(
                 user=self.user,
                 is_superuser=self.is_superuser,
