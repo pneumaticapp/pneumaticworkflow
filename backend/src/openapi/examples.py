@@ -282,7 +282,7 @@ TASK_COMPLETE_FILE_EXAMPLE = OpenApiExample(
     'File field (upload first)',
     description=(
         '1) POST multipart file to the file service /upload and read '
-        'public_url from the response. 2) Send an array of Markdown '
+        'public_url from the response.\n  2) Send an array of Markdown '
         'links "[name](public_url)" using exactly that public_url. '
         'A bare filename, bare URL or file id is rejected.'
     ),
