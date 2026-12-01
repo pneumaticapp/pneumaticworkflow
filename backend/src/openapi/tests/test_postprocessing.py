@@ -1,45 +1,52 @@
 """Request examples rendered into operation descriptions."""
 
 import copy
+import re
 
 import pytest
 from drf_spectacular.generators import SchemaGenerator
 
 from src.openapi.postprocessing import append_request_examples
 
+pytestmark = pytest.mark.django_db
 
-def _schema(operation):
-    return {'paths': {'/items': {'post': operation}}}
-
-
-def _run(schema):
-    return append_request_examples(
-        schema, generator=None, request=None, public=True,
-    )
+CODE_RE = re.compile(r'```.*?```|`[^`]*`', re.DOTALL)
+HTML_TAG_RE = re.compile(r'<[A-Za-z][^>]*>')
 
 
 def test_append_request_examples__json_examples__appended_to_description():
 
     # arrange
-    schema = _schema({
-        'description': 'Creates an item.',
-        'requestBody': {
-            'content': {
-                'application/json': {
-                    'examples': {
-                        'Minimal': {
-                            'summary': 'Minimal item',
-                            'description': 'Only the name.',
-                            'value': {'name': 'Лампа'},
+    schema = {
+        'paths': {
+            '/items': {
+                'post': {
+                    'description': 'Creates an item.',
+                    'requestBody': {
+                        'content': {
+                            'application/json': {
+                                'examples': {
+                                    'Minimal': {
+                                        'summary': 'Minimal item',
+                                        'description': 'Only the name.',
+                                        'value': {'name': 'Лампа'},
+                                    },
+                                },
+                            },
                         },
                     },
                 },
             },
         },
-    })
+    }
 
     # act
-    result = _run(schema)
+    result = append_request_examples(
+        schema,
+        generator=None,
+        request=None,
+        public=True,
+    )
 
     # assert
     description = result['paths']['/items']['post']['description']
@@ -55,18 +62,29 @@ def test_append_request_examples__json_examples__appended_to_description():
 def test_append_request_examples__no_description__examples_only():
 
     # arrange
-    schema = _schema({
-        'requestBody': {
-            'content': {
-                'application/json': {
-                    'examples': {'Key': {'value': {'a': 1}}},
+    schema = {
+        'paths': {
+            '/items': {
+                'post': {
+                    'requestBody': {
+                        'content': {
+                            'application/json': {
+                                'examples': {'Key': {'value': {'a': 1}}},
+                            },
+                        },
+                    },
                 },
             },
         },
-    })
+    }
 
     # act
-    result = _run(schema)
+    result = append_request_examples(
+        schema,
+        generator=None,
+        request=None,
+        public=True,
+    )
 
     # assert
     assert result['paths']['/items']['post']['description'] == (
@@ -102,11 +120,16 @@ def test_append_request_examples__no_description__examples_only():
 def test_append_request_examples__nothing_to_render__unchanged(operation):
 
     # arrange
-    schema = _schema(operation)
+    schema = {'paths': {'/items': {'post': operation}}}
     expected = copy.deepcopy(schema)
 
     # act
-    result = _run(schema)
+    result = append_request_examples(
+        schema,
+        generator=None,
+        request=None,
+        public=True,
+    )
 
     # assert
     assert result == expected
@@ -125,13 +148,17 @@ def test_append_request_examples__path_parameters__ignored():
     expected = copy.deepcopy(schema)
 
     # act
-    result = _run(schema)
+    result = append_request_examples(
+        schema,
+        generator=None,
+        request=None,
+        public=True,
+    )
 
     # assert
     assert result == expected
 
 
-@pytest.mark.django_db
 def test_schema__task_complete__description_contains_request_examples():
 
     # arrange
@@ -147,3 +174,36 @@ def test_schema__task_complete__description_contains_request_examples():
         'examples'
     ]
     assert 'TaskStatusEnum' in schema['components']['schemas']
+
+
+def test_schema__descriptions__no_html_tags_outside_code():
+    """Every description in the schema is free of raw <name> placeholders.
+
+    Descriptions are Markdown. Scalar parses a placeholder such as
+    <template name> outside a code span as an HTML tag and hides the rest
+    of the description, including the appended request examples. Each
+    found tag is reported with the schema path of its description.
+    """
+
+    # arrange
+    schema = SchemaGenerator().get_schema(request=None, public=True)
+
+    # act
+    found = []
+    nodes = [('', schema)]
+    while nodes:
+        location, node = nodes.pop()
+        if isinstance(node, list):
+            for item in node:
+                nodes.append((location, item))
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if key == 'description' and isinstance(value, str):
+                    text = CODE_RE.sub('', value)
+                    for tag in HTML_TAG_RE.findall(text):
+                        found.append((location, tag))
+                else:
+                    nodes.append((f'{location}/{key}', value))
+
+    # assert
+    assert found == []

@@ -690,7 +690,7 @@ class TemplateViewSet(
         description=with_access_text(
             'Starts a workflow from the template. Build `kickoff` keyed '
             'by field `api_name`. Read kickoff metadata from '
-            'GET /templates?is_active=true&search=<template name> '
+            '`GET /templates?is_active=true&search=<template name>` '
             '(matching item `kickoff.fields[]`: `api_name`, `type`, '
             '`is_required`, `selections` as value strings, `dataset`). '
             'Template owners can also use GET /templates/{id}, where '

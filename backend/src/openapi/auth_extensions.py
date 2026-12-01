@@ -60,8 +60,8 @@ class APIKeyScheme(PneumaticTokenScheme):
         return {
             **super().get_security_definition(auto_schema),
             'description': (
-                'Pneumatic API key, supplied as Authorization: Bearer '
-                '<api_key>. API keys have a pn- prefix and may expire '
+                'Pneumatic API key, supplied as `Authorization: Bearer '
+                '<api_key>`. API keys have a pn- prefix and may expire '
                 'or be revoked. Role, billing and private-IP gates '
                 'still apply.'
             ),

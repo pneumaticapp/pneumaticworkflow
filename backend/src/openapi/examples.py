@@ -152,7 +152,7 @@ WORKFLOW_RUN_EXAMPLE = OpenApiExample(
     'Minimal: one kickoff field',
     description=(
         'Replace kickoff keys with api_name values from '
-        'GET /templates?is_active=true&search=<template name> '
+        '`GET /templates?is_active=true&search=<template name>` '
         '(matching item kickoff.fields[]: api_name, type, '
         'is_required, selections as value strings, dataset). '
         "Dataset fields use that dataset's items. Template owners "
@@ -175,7 +175,7 @@ WORKFLOW_RUN_ALL_TYPES_EXAMPLE = OpenApiExample(
     description=(
         'One kickoff key per field type. Replace keys, selection texts, '
         'user email/group and file URLs using '
-        'GET /templates?is_active=true&search=<template name> '
+        '`GET /templates?is_active=true&search=<template name>` '
         '(matching item kickoff.fields[]: api_name, type, '
         'is_required, selections as value strings, dataset; dataset '
         "fields use that dataset's items) and your file service. "
