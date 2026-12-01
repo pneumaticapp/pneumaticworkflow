@@ -725,8 +725,14 @@ class TaskViewSet(
             'workflow must be running; required output fields, checklist '
             'selections and child workflows must be completed. For tasks '
             'requiring all performers, each performer completes their '
-            'own assignment. Output is keyed by field api_name; read '
-            'GET /v2/tasks/{id} for field types and selections.\n\n'
+            'own assignment.\n\n'
+            'Build `output` keyed by field `api_name`. Read field '
+            'metadata from GET /v2/tasks/{id} (`output[].api_name`, '
+            '`type`, `is_required`, `selections`). Upload files first '
+            'and use the returned `public_url` in Markdown links. Value '
+            'formats: see "Field values" in the API description. On '
+            'HTTP 400, read `details.api_name` for the failing field. '
+            'Request examples below show each field type.\n\n'
             f'{ACCESS_TASK_COMPLETE}'
         ),
         request=TaskCompleteSerializer,
