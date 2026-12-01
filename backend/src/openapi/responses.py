@@ -6,7 +6,7 @@ from drf_spectacular.utils import (
 from rest_framework import serializers
 
 from src.openapi.examples import (
-    FIELD_VALUE_ERROR_EXAMPLE,
+    FIELD_VALUE_ERROR_EXAMPLES,
     FORBIDDEN_EXAMPLE,
     NOT_FOUND_EXAMPLE,
     TOO_MANY_REQUESTS_EXAMPLE,
@@ -53,7 +53,7 @@ FIELD_VALUE_ERROR = OpenApiResponse(
         'Validation error. Field value errors include '
         'details.api_name of the field.'
     ),
-    examples=[VALIDATION_ERROR_EXAMPLE, FIELD_VALUE_ERROR_EXAMPLE],
+    examples=FIELD_VALUE_ERROR_EXAMPLES,
 )
 FIELD_VALIDATION_ERROR = OpenApiResponse(
     response={

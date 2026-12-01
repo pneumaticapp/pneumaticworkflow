@@ -65,11 +65,9 @@ from src.openapi.parameters import (
     TEMPLATE_TITLES_BY_WORKFLOWS_PARAMS,
 )
 from src.openapi.examples import (
-    TEMPLATE_CREATE_EXAMPLE,
-    TEMPLATE_DRAFT_EXAMPLE,
-    TEMPLATE_PREVIEW_EXAMPLE,
-    WORKFLOW_RUN_ALL_TYPES_EXAMPLE,
-    WORKFLOW_RUN_EXAMPLE,
+    TEMPLATE_CREATE_EXAMPLES,
+    TEMPLATE_AI_EXAMPLES,
+    TEMPLATE_RUN_EXAMPLES,
 )
 from src.processes.filters import (
     FieldSetFilter,
@@ -409,7 +407,7 @@ class TemplateViewSet(
         summary='Create template',
         description=ACCESS_ADMIN,
         request=template_contract(),
-        examples=[TEMPLATE_CREATE_EXAMPLE, TEMPLATE_DRAFT_EXAMPLE],
+        examples=TEMPLATE_CREATE_EXAMPLES,
         responses={
             200: template_contract(),
             400: VALIDATION_ERROR,
@@ -460,7 +458,7 @@ class TemplateViewSet(
         summary='Update template',
         description=ACCESS_TEMPLATE_OWNER,
         request=template_contract(),
-        examples=[TEMPLATE_CREATE_EXAMPLE, TEMPLATE_DRAFT_EXAMPLE],
+        examples=TEMPLATE_CREATE_EXAMPLES,
         responses={
             200: template_contract(),
             400: VALIDATION_ERROR,
@@ -688,8 +686,8 @@ class TemplateViewSet(
         tags=['Templates'],
         summary='Run workflow from template',
         description=with_access_text(
-            'Starts a workflow from the template. Build `kickoff` keyed '
-            'by field `api_name`. Read kickoff metadata from '
+            'Starts a workflow from the template. Build `kickoff` '
+            'keyed by field `api_name`. Read kickoff metadata from '
             '`GET /templates?is_active=true&search=<template name>` '
             '(matching item `kickoff.fields[]`: `api_name`, `type`, '
             '`is_required`, `selections` as value strings, `dataset`). '
@@ -702,10 +700,7 @@ class TemplateViewSet(
             ACCESS_TEMPLATE_ACCESS,
         ),
         request=WorkflowCreateSerializer,
-        examples=[
-            WORKFLOW_RUN_EXAMPLE,
-            WORKFLOW_RUN_ALL_TYPES_EXAMPLE,
-        ],
+        examples=TEMPLATE_RUN_EXAMPLES,
         responses={
             200: WorkflowDetailsSerializer,
             400: FIELD_VALUE_ERROR,
@@ -951,7 +946,7 @@ class TemplateViewSet(
             'dates or public URLs. Save it with POST /templates.'
         ),
         request=TemplateAiSerializer,
-        examples=[TEMPLATE_PREVIEW_EXAMPLE],
+        examples=TEMPLATE_AI_EXAMPLES,
         responses={
             200: TemplatePreviewSerializer,
             400: VALIDATION_ERROR,

@@ -56,14 +56,7 @@ from src.openapi.misc_contract_serializers import (
     TASK_WEBHOOK_EXAMPLE_PARAMS,
     TaskWebhookPayloadExampleSerializer,
 )
-from src.openapi.examples import (
-    TASK_COMPLETE_ALL_TYPES_EXAMPLE,
-    TASK_COMPLETE_CLEAR_OPTIONAL_EXAMPLE,
-    TASK_COMPLETE_EXAMPLE,
-    TASK_COMPLETE_FILE_EXAMPLE,
-    TASK_COMPLETE_SELECTIONS_EXAMPLE,
-    TASK_COMPLETE_USER_EXAMPLE,
-)
+from src.openapi.examples import TASK_COMPLETE_EXAMPLES
 from src.processes.enums import WorkflowEventType
 from src.processes.filters import (
     TaskWebhookFilterSet,
@@ -736,14 +729,7 @@ class TaskViewSet(
             f'{ACCESS_TASK_COMPLETE}'
         ),
         request=TaskCompleteSerializer,
-        examples=[
-            TASK_COMPLETE_EXAMPLE,
-            TASK_COMPLETE_ALL_TYPES_EXAMPLE,
-            TASK_COMPLETE_SELECTIONS_EXAMPLE,
-            TASK_COMPLETE_FILE_EXAMPLE,
-            TASK_COMPLETE_USER_EXAMPLE,
-            TASK_COMPLETE_CLEAR_OPTIONAL_EXAMPLE,
-        ],
+        examples=TASK_COMPLETE_EXAMPLES,
         responses={
             200: TaskSerializer,
             400: FIELD_VALUE_ERROR,
