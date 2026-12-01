@@ -6,10 +6,6 @@ from src.openapi.examples.ai import (
 from src.openapi.examples.datasets import DATASET_CREATE_EXAMPLE
 from src.openapi.examples.errors import (
     FIELD_VALUE_ERROR_EXAMPLE,
-    FORBIDDEN_EXAMPLE,
-    NOT_FOUND_EXAMPLE,
-    TOO_MANY_REQUESTS_EXAMPLE,
-    UNAUTHORIZED_EXAMPLE,
     VALIDATION_ERROR_EXAMPLE,
 )
 from src.openapi.examples.tasks import (
