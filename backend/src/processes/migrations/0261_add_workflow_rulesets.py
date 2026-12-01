@@ -98,7 +98,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='fieldsetrule',
             name='type',
-            field=models.CharField(choices=[('sum_equal', 'Sum equal'), ('validator', 'Validator')], max_length=50),
+            field=models.CharField(choices=[('sum_equal', 'Sum equal')], max_length=50),
         ),
         migrations.AddField(
             model_name='fieldsetruleset',

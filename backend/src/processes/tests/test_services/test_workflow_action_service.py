@@ -6020,6 +6020,208 @@ def test_complete_task_for_user__account_owner_in_group__ok(mocker):
     )
 
 
+def test_complete_task_for_user__user_field_with_user_id__ok(mocker):
+
+    """Required User-type field with empty value but filled user_id
+    must NOT raise FieldRuleCheckServiceException on task completion.
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+    task.taskperformer_set.all().delete()
+    TaskPerformer.objects.create(
+        task_id=task.id,
+        user_id=owner.id,
+    )
+    TaskField.objects.create(
+        task=task,
+        workflow=workflow,
+        account=account,
+        name='Assignee',
+        type=FieldType.USER,
+        api_name='assignee-1',
+        is_required=True,
+        value='',
+        user_id=owner.id,
+        order=0,
+    )
+    is_superuser = False
+    auth_type = AuthTokenType.USER
+
+    mocker.patch(
+        'src.processes.services.workflow_action.Task.can_be_completed',
+        return_value=True,
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowActionService.complete_task',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AnalyticService.task_completed',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowEventService.task_complete_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AuditEventService.task_complete',
+    )
+    service = WorkflowActionService(
+        user=owner,
+        workflow=workflow,
+        auth_type=auth_type,
+        is_superuser=is_superuser,
+    )
+
+    # act — must not raise
+    result = service.complete_task_for_user(task=task)
+
+    # assert
+    assert result.id == task.id
+
+
+def test_complete_task_for_user__user_field_empty__raises(mocker):
+
+    """Required User-type field with empty value and no user_id
+    must raise FieldRuleCheckServiceException on task completion.
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+    task.taskperformer_set.all().delete()
+    TaskPerformer.objects.create(
+        task_id=task.id,
+        user_id=owner.id,
+    )
+    TaskField.objects.create(
+        task=task,
+        workflow=workflow,
+        account=account,
+        name='Assignee',
+        type=FieldType.USER,
+        api_name='assignee-2',
+        is_required=True,
+        value='',
+        user_id=None,
+        order=0,
+    )
+    is_superuser = False
+    auth_type = AuthTokenType.USER
+
+    can_be_completed_mock = mocker.patch(
+        'src.processes.services.workflow_action.Task.can_be_completed',
+        return_value=True,
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowActionService.complete_task',
+    )
+    task_completed_analytics_mock = mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AnalyticService.task_completed',
+    )
+    task_complete_event_mock = mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowEventService.task_complete_event',
+    )
+    task_complete_mock = mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AuditEventService.task_complete',
+    )
+    service = WorkflowActionService(
+        user=owner,
+        workflow=workflow,
+        auth_type=auth_type,
+        is_superuser=is_superuser,
+    )
+
+    # act
+    with pytest.raises(exceptions.FieldRuleCheckServiceException):
+        service.complete_task_for_user(task=task)
+
+    # assert
+    can_be_completed_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    task_completed_analytics_mock.assert_not_called()
+    task_complete_event_mock.assert_not_called()
+    task_complete_mock.assert_not_called()
+
+
+def test_complete_task_for_user__user_field_with_group_id__ok(
+    mocker,
+):
+
+    """Required User-type field with empty value but filled group_id
+    must NOT raise FieldRuleCheckServiceException on task completion.
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+    task.taskperformer_set.all().delete()
+    TaskPerformer.objects.create(
+        task_id=task.id,
+        user_id=owner.id,
+    )
+    TaskField.objects.create(
+        task=task,
+        workflow=workflow,
+        account=account,
+        name='Team',
+        type=FieldType.USER,
+        api_name='team-1',
+        is_required=True,
+        value='',
+        group_id=999,
+        order=0,
+    )
+    is_superuser = False
+    auth_type = AuthTokenType.USER
+
+    mocker.patch(
+        'src.processes.services.workflow_action.Task.can_be_completed',
+        return_value=True,
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowActionService.complete_task',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AnalyticService.task_completed',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowEventService.task_complete_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AuditEventService.task_complete',
+    )
+    service = WorkflowActionService(
+        user=owner,
+        workflow=workflow,
+        auth_type=auth_type,
+        is_superuser=is_superuser,
+    )
+
+    # act — must not raise
+    result = service.complete_task_for_user(task=task)
+
+    # assert
+    assert result.id == task.id
+
+
 def test_start_task__no_performers__skip_and_fire_skip_event(mocker):
 
     # arrange

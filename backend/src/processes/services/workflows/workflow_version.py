@@ -149,3 +149,4 @@ class WorkflowUpdateVersionService(BaseUpdateVersionService):
             sync=self.sync,
         )
         action_service.update_tasks_status()
+        workflow_service.apply_field_rulesets()

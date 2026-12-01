@@ -190,6 +190,8 @@ class FieldSetRuleSetService(BaseModelService):
         total = Decimal(0)
         values_exists = False
         for field in self.instance.fields.all():
+            if field.is_hidden:
+                continue
             if field.value in self.NULL_VALUES:
                 if field.is_required:
                     values_exists = True

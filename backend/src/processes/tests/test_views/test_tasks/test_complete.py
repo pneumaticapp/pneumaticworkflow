@@ -18,6 +18,7 @@ from src.processes.models.workflows.fields import (
     FieldRuleSet,
     TaskField,
 )
+from src.processes.models.workflows.fieldset import FieldSet
 from src.processes.models.workflows.task import TaskPerformer
 from src.processes.models.templates.owner import TemplateOwner
 from src.processes.services.exceptions import (
@@ -36,6 +37,7 @@ from src.processes.tests.fixtures import (
     create_test_user,
     create_test_workflow, create_test_dataset,
 )
+from src.processes.messages.workflow import MSG_PW_0023
 from src.utils.validation import ErrorCode
 from src.permissions.enums import PermissionSource
 from src.processes.services.workflow_permissions import (
@@ -1191,3 +1193,288 @@ def test_complete__required_field_show_rule_hidden__ok(api_client):
 
     # assert
     assert response.status_code == status.HTTP_200_OK
+
+
+def test_complete__required_field_show_rule_hidden_empty_str__ok(
+    api_client,
+):
+
+    """ Required field kept hidden by a Show rule does not block
+        completion when the client sends an empty string for it. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-h',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    required_field = TaskField.objects.create(
+        name='Must fill',
+        api_name='must-fill-h',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_required=True,
+        is_hidden=True,
+        value='',
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=required_field,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='ruleset-show-hidden',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='group-or-hidden',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='group-and-hidden',
+    )
+    api_client.token_authenticate(owner)
+
+    # act — trigger != 'show' → required_field stays hidden
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={
+            'output': {
+                source_field.api_name: 'no',
+                required_field.api_name: '',
+            },
+        },
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+    required_field.refresh_from_db()
+    assert required_field.is_hidden is True
+    assert required_field.value == ''
+    source_field.refresh_from_db()
+    assert source_field.value == 'no'
+
+
+def test_complete__required_field_key_omitted__validation_error(
+    api_client,
+):
+
+    """ Required field not sent in output at all must be caught
+        by server-side validation (API bypass). """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    TaskField.objects.create(
+        name='Must fill',
+        api_name='required-text',
+        type=FieldType.STRING,
+        is_required=True,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act — required field key is NOT included in output
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == MSG_PW_0023
+    assert response.data['details']['api_name'] == 'required-text'
+
+
+def test_complete__required_field_partial_output__validation_error(
+    api_client,
+):
+
+    """ Two fields on the task, one optional is sent, one required
+        is omitted — server must reject. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    TaskField.objects.create(
+        name='Optional note',
+        api_name='optional-note',
+        type=FieldType.STRING,
+        is_required=False,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    TaskField.objects.create(
+        name='Mandatory name',
+        api_name='mandatory-name',
+        type=FieldType.STRING,
+        is_required=True,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act — only optional field sent, required omitted
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {'optional-note': 'some text'}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == MSG_PW_0023
+    assert response.data['details']['api_name'] == 'mandatory-name'
+
+
+def test_complete__required_hidden_field_key_omitted__ok(
+    api_client,
+):
+
+    """ Hidden required field not sent in output must NOT block
+        task completion. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    TaskField.objects.create(
+        name='Hidden required',
+        api_name='hidden-req',
+        type=FieldType.STRING,
+        is_required=True,
+        is_hidden=True,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_complete__required_field_with_value__ok(
+    api_client,
+):
+
+    """ Required field that already has a value should not block
+        completion even when key is omitted from output. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    TaskField.objects.create(
+        name='Pre-filled',
+        api_name='prefilled-req',
+        type=FieldType.STRING,
+        is_required=True,
+        value='already set',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_complete__required_fieldset_field_omitted__validation_error(
+    api_client,
+):
+
+    """ Required field inside a FieldSet not sent in output
+        must also be caught by server-side validation. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        task=task,
+        name='Details',
+    )
+    TaskField.objects.create(
+        name='FS required',
+        api_name='fs-required',
+        type=FieldType.STRING,
+        is_required=True,
+        value='',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == MSG_PW_0023
+    assert response.data['details']['api_name'] == 'fs-required'

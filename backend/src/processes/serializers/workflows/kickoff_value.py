@@ -6,7 +6,6 @@ from rest_framework import serializers
 from src.generics.serializers import CustomValidationErrorMixin
 from src.processes.models.templates.fieldset import FieldsetTemplate
 from src.processes.models.templates.kickoff import Kickoff
-from src.processes.models.workflows.fieldset import FieldSet
 from src.processes.models.workflows.fields import TaskField
 from src.processes.models.workflows.kickoff import KickoffValue
 from src.processes.models.workflows.workflow import Workflow
@@ -103,11 +102,8 @@ class KickoffValueSerializer(
                     workflow=workflow,
                     kickoff=instance,
                     fields_data=fields_data,
+                    skip_validation=True,
                 )
-                try:
-                    service.validate_rules()
-                except FieldsetServiceException as ex:
-                    self.raise_validation_error(message=ex.message)
             for field_template in kickoff.fields.filter(fieldset__isnull=True):
                 service = TaskFieldService(user=self.context['user'])
                 service.create(
@@ -143,10 +139,7 @@ class KickoffValueSerializer(
                         api_name__in=fields_values,
                     )
                 )
-                fieldsets_ids = set()
                 for field in fields:
-                    if field.fieldset_id:
-                        fieldsets_ids.add(field.fieldset_id)
                     service = TaskFieldService(
                         user=self.context['user'],
                         instance=field,
@@ -161,15 +154,4 @@ class KickoffValueSerializer(
                             message=ex.message,
                             api_name=field.api_name,
                         )
-                if fieldsets_ids:
-                    fieldsets = FieldSet.objects.filter(id__in=fieldsets_ids)
-                    try:
-                        for fieldset in fieldsets:
-                            service = FieldSetService(
-                                user=self.context['user'],
-                                instance=fieldset,
-                            )
-                            service.validate_rules()
-                    except FieldsetServiceException as ex:
-                        self.raise_validation_error(message=ex.message)
         return instance

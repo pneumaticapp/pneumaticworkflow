@@ -1255,10 +1255,7 @@ class WorkflowActionService:
                     api_name__in=fields_values,
                 )
             )
-            fieldsets_ids = set()
             for field in fields:
-                if field.fieldset_id:
-                    fieldsets_ids.add(field.fieldset_id)
                 service = TaskFieldService(
                     user=self.user,
                     instance=field,
@@ -1269,16 +1266,6 @@ class WorkflowActionService:
                     value=fields_values.get(field.api_name),
                     force_save=True,
                 )
-            if fieldsets_ids:
-                fieldsets = FieldSet.objects.filter(id__in=fieldsets_ids)
-                for fieldset in fieldsets:
-                    service = FieldSetService(
-                        user=self.user,
-                        instance=fieldset,
-                        is_superuser=self.is_superuser,
-                        auth_type=self.auth_type,
-                    )
-                    service.validate_rules()
 
             rulesets = (
                 self.workflow.field_rulesets
@@ -1295,6 +1282,36 @@ class WorkflowActionService:
                 rulesets=rulesets,
                 task_id=task.id,
             )
+            task_fieldsets = FieldSet.objects.filter(
+                task=task,
+                rulesets__isnull=False,
+            ).distinct()
+            for fieldset in task_fieldsets:
+                service = FieldSetService(
+                    user=self.user,
+                    instance=fieldset,
+                    is_superuser=self.is_superuser,
+                    auth_type=self.auth_type,
+                )
+                service.validate_rules()
+
+            required_empty_field = (
+                TaskField.objects
+                .filter(
+                    Q(fieldset__task=task) | Q(task=task),
+                    is_required=True,
+                    is_hidden=False,
+                    user_id__isnull=True,
+                    group_id__isnull=True,
+                )
+                .filter(Q(value__isnull=True) | Q(value=''))
+                .first()
+            )
+            if required_empty_field is not None:
+                raise exceptions.FieldRuleCheckServiceException(
+                    field_api_name=required_empty_field.api_name,
+                    message=str(messages.MSG_PW_0023),
+                )
 
             AnalyticService.task_completed(
                 user=self.user,

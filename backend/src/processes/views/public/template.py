@@ -31,6 +31,7 @@ from src.processes.serializers.workflows.external.workflow import (
 )
 from src.processes.services.exceptions import (
     FieldRuleCheckServiceException,
+    FieldsetServiceException,
     WorkflowServiceException,
 )
 from src.processes.services.workflow_action import (
@@ -149,6 +150,8 @@ class PublicTemplateViewSet(
                 message=ex.message,
                 api_name=ex.field_api_name,
             )
+        except FieldsetServiceException as ex:
+            raise_validation_error(message=ex.message)
 
         workflow_action_service = WorkflowActionService(
             workflow=workflow,

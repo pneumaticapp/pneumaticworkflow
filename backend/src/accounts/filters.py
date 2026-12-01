@@ -144,6 +144,22 @@ class ContactsFilterSet(FilterSet):
     )
 
 
+class PublicGroupsListFilterSet(FilterSet):
+
+    class Meta:
+        model = UserGroup
+        fields = (
+            'ordering',
+        )
+
+    ordering = DefaultOrderingFilter(
+        fields=(
+            ('name', 'name'),
+        ),
+        default=('name',),
+    )
+
+
 class GroupsListFilterSet(FilterSet):
 
     class Meta:

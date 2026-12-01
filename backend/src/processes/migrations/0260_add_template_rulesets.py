@@ -151,7 +151,7 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name='fieldsettemplaterule',
             name='type',
-            field=models.CharField(choices=[('sum_equal', 'Sum equal'), ('validator', 'Validator')], max_length=50),
+            field=models.CharField(choices=[('sum_equal', 'Sum equal')], max_length=50),
         ),
         _nulls_not_distinct_index(
             'fieldsettemplate_template_api_name_is_shared_unique',

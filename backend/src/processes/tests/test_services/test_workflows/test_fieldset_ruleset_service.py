@@ -1781,6 +1781,123 @@ def test_validate__sum_gt_zero__empty_non_required__skipped():
     assert result is True
 
 
+def test_validate__hidden_required_blank__skipped__ok():
+
+    """ Hidden required blank field is excluded from the sum. """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    workflow = create_test_workflow(user=user)
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        name='Finances',
+    )
+    visible_field = TaskField.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+        name='Visible',
+        type=FieldType.NUMBER,
+        value='100',
+        is_required=True,
+        is_hidden=False,
+    )
+    hidden_field = TaskField.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+        name='Hidden',
+        type=FieldType.NUMBER,
+        value='',
+        is_required=True,
+        is_hidden=True,
+    )
+    ruleset = FieldSetRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+    )
+    ruleset.fields.add(visible_field, hidden_field)
+    group_or = FieldSetRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+    )
+    FieldSetRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        operator=FieldSetRuleOperator.SUM_EQUAL,
+        value='100',
+    )
+    service = FieldSetRuleSetService(user=user, instance=ruleset)
+
+    # act
+    result = service.validate()
+
+    # assert
+    assert result is True
+
+
+def test_validate__hidden_number__excluded_from_sum__ok():
+
+    """ A stored number on a hidden field is not added to the sum. """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    workflow = create_test_workflow(user=user)
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        name='Finances',
+    )
+    visible_field = TaskField.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+        name='Visible',
+        type=FieldType.NUMBER,
+        value='60',
+    )
+    hidden_field = TaskField.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+        name='Hidden',
+        type=FieldType.NUMBER,
+        value='40',
+        is_hidden=True,
+    )
+    ruleset = FieldSetRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+    )
+    ruleset.fields.add(visible_field, hidden_field)
+    group_or = FieldSetRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+    )
+    FieldSetRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        operator=FieldSetRuleOperator.SUM_EQUAL,
+        value='60',
+    )
+    service = FieldSetRuleSetService(user=user, instance=ruleset)
+
+    # act
+    result = service.validate()
+
+    # assert
+    assert result is True
+
+
 def test_validate__no_fields_in_ruleset__skipped_ok():
 
     """Ruleset without fields skips validation."""
