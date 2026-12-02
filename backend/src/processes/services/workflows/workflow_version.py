@@ -122,6 +122,7 @@ class WorkflowUpdateVersionService(BaseUpdateVersionService):
             finalizable=data['finalizable'],
             reminder_notification=data['reminder_notification'],
             completion_notification=data['completion_notification'],
+            starter_can_delete=data.get('starter_can_delete', False),
             version=version,
             force_save=True,
         )

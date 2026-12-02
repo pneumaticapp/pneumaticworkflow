@@ -93,6 +93,7 @@ TEMPLATE_DRAFT_EXAMPLE = OpenApiExample(
         'finalizable': True,
         'reminder_notification': True,
         'completion_notification': False,
+        'starter_can_delete': False,
     },
     description=(
         'Inactive drafts accept incomplete data, including an empty object '
