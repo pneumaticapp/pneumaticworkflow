@@ -1,3 +1,4 @@
+import contextlib
 from datetime import datetime
 from typing import Callable, Iterable, List, Optional, Set, Tuple
 
@@ -26,6 +27,7 @@ from src.notifications.tasks import (
 from src.processes.enums import (
     ConditionAction,
     DirectlyStatus,
+    FieldRuleType,
     PerformerType,
     TaskStatus,
     WorkflowStatus,
@@ -606,6 +608,28 @@ class WorkflowActionService:
             force_save=True,
         )
         task_service.set_due_date_from_template()
+        if is_returned:
+            show_rulesets = (
+                self.workflow.field_rulesets
+                .filter(
+                    type=FieldRuleType.SHOW,
+                    field__is_deleted=False,
+                )
+                .with_groups()
+            )
+            wf_service = WorkflowService(
+                user=self.user,
+                auth_type=self.auth_type,
+                is_superuser=self.is_superuser,
+                instance=self.workflow,
+            )
+            with contextlib.suppress(
+                exceptions.FieldRuleCheckServiceException,
+            ):
+                wf_service.apply_field_rulesets(
+                    rulesets=show_rulesets,
+                    task_id=task.id,
+                )
         performers_qst = (
             TaskPerformer.objects
             .by_workflow(self.workflow.id)

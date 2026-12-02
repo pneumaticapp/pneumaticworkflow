@@ -17,18 +17,25 @@ from src.authentication.enums import AuthTokenType
 from src.processes.enums import (
     ConditionAction,
     DirectlyStatus,
+    FieldRuleOperator,
+    FieldRuleType,
+    FieldType,
     PerformerType,
     TaskStatus,
+    TemplateType,
     WorkflowEventType,
     WorkflowStatus,
-    TemplateType,
-    FieldType,
 )
 from src.processes.models.workflows.conditions import Condition
 from src.processes.models.workflows.event import WorkflowEvent
 from src.processes.models.workflows.task import Delay, TaskPerformer
 from src.processes.models.workflows.workflow import Workflow
-from src.processes.models.workflows.fields import TaskField
+from src.processes.models.workflows.fields import (
+    FieldRuleGroupAnd,
+    FieldRuleGroupOr,
+    FieldRuleSet,
+    TaskField,
+)
 from src.processes.services import exceptions
 from src.processes.services.tasks.fields.field import TaskFieldService
 from src.processes.services.tasks.task import TaskService
@@ -38,6 +45,7 @@ from src.processes.tests.fixtures import (
     create_test_group,
     create_test_guest,
     create_test_admin,
+    create_test_kickoff_field,
     create_test_not_admin,
     create_test_owner,
     create_test_workflow,
@@ -8526,6 +8534,314 @@ def test_continue_task__returned_completed__sync_deleted_before_created(
     assert send_new_task_websocket_mock.call_count == 1
     task_started_event_mock.assert_called_once_with(task)
     task_start_mock.assert_called_once_with(task=task)
+
+
+@pytest.mark.django_db
+def test_continue_task__returned__show_rulesets_recalculated(
+    mocker,
+):
+
+    """Show visibility must be recalculated when a returned task
+    is reactivated and kickoff values have changed."""
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+
+    kickoff_field = create_test_kickoff_field(
+        workflow=workflow,
+        name='Approve',
+        api_name='approve',
+        type_=FieldType.STRING,
+        value='yes',
+    )
+    target_field = TaskField.objects.create(
+        type=FieldType.STRING,
+        name='Details',
+        api_name='details',
+        task=task,
+        workflow=workflow,
+        account=account,
+        is_hidden=False,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=target_field,
+        name='Show when yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-1',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-1',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=kickoff_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-1',
+    )
+
+    task.status = TaskStatus.COMPLETED
+    task.date_completed = timezone.now()
+    task.save(update_fields=['status', 'date_completed'])
+    TaskPerformer.objects.filter(task=task).update(
+        is_completed=True,
+        date_completed=timezone.now(),
+    )
+
+    kickoff_field.value = 'no'
+    kickoff_field.save(update_fields=['value'])
+
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowEventService.task_started_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AuditEventService.task_start',
+    )
+    mocker.patch(
+        'src.notifications.tasks'
+        '.send_new_task_notification.delay',
+    )
+    mocker.patch(
+        'src.notifications.tasks'
+        '.send_new_task_websocket.delay',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.GuestJWTAuthService.delete_task_guest_cache',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowActionService._start_next_tasks',
+    )
+    mocker.patch.object(
+        WorkflowActionService,
+        '_send_task_deleted',
+    )
+    service = WorkflowActionService(
+        user=owner,
+        workflow=workflow,
+    )
+
+    # act
+    service.continue_task(task=task, is_returned=True)
+
+    # assert
+    target_field.refresh_from_db()
+    assert target_field.is_hidden is True
+
+
+@pytest.mark.django_db
+def test_continue_task__returned__required_field_shown__no_error(
+    mocker,
+):
+
+    """Required field that becomes visible on return must not
+    block the revert even when the field is empty."""
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+
+    kickoff_field = create_test_kickoff_field(
+        workflow=workflow,
+        name='Approve',
+        api_name='approve-2',
+        type_=FieldType.STRING,
+        value='no',
+    )
+    target_field = TaskField.objects.create(
+        type=FieldType.STRING,
+        name='Details',
+        api_name='details-2',
+        task=task,
+        workflow=workflow,
+        account=account,
+        is_required=True,
+        is_hidden=True,
+        value='',
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=target_field,
+        name='Show when yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-2',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-2',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=kickoff_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-2',
+    )
+
+    task.status = TaskStatus.COMPLETED
+    task.date_completed = timezone.now()
+    task.save(update_fields=['status', 'date_completed'])
+    TaskPerformer.objects.filter(task=task).update(
+        is_completed=True,
+        date_completed=timezone.now(),
+    )
+
+    kickoff_field.value = 'yes'
+    kickoff_field.save(update_fields=['value'])
+
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowEventService.task_started_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AuditEventService.task_start',
+    )
+    mocker.patch(
+        'src.notifications.tasks'
+        '.send_new_task_notification.delay',
+    )
+    mocker.patch(
+        'src.notifications.tasks'
+        '.send_new_task_websocket.delay',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.GuestJWTAuthService.delete_task_guest_cache',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowActionService._start_next_tasks',
+    )
+    mocker.patch.object(
+        WorkflowActionService,
+        '_send_task_deleted',
+    )
+    service = WorkflowActionService(
+        user=owner,
+        workflow=workflow,
+    )
+
+    # act
+    service.continue_task(task=task, is_returned=True)
+
+    # assert
+    target_field.refresh_from_db()
+    assert target_field.is_hidden is False
+
+
+@pytest.mark.django_db
+def test_continue_task__not_returned__show_rulesets_not_applied(
+    mocker,
+):
+
+    """When is_returned=False, show rulesets must NOT be recalculated
+    even if they exist — the guard skips the block entirely."""
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+
+    kickoff_field = create_test_kickoff_field(
+        workflow=workflow,
+        name='Approve',
+        api_name='approve-3',
+        type_=FieldType.STRING,
+        value='no',
+    )
+    target_field = TaskField.objects.create(
+        type=FieldType.STRING,
+        name='Details',
+        api_name='details-3',
+        task=task,
+        workflow=workflow,
+        account=account,
+        is_hidden=False,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=target_field,
+        name='Show when yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-3',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-3',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=kickoff_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-3',
+    )
+
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowEventService.task_started_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AuditEventService.task_start',
+    )
+    mocker.patch(
+        'src.notifications.tasks'
+        '.send_new_task_notification.delay',
+    )
+    mocker.patch(
+        'src.notifications.tasks'
+        '.send_new_task_websocket.delay',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.GuestJWTAuthService.delete_task_guest_cache',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowActionService._start_next_tasks',
+    )
+    service = WorkflowActionService(
+        user=owner,
+        workflow=workflow,
+    )
+
+    # act — not returned, just a normal continue
+    service.continue_task(task=task, is_returned=False)
+
+    # assert — field stays visible despite kickoff != 'yes'
+    target_field.refresh_from_db()
+    assert target_field.is_hidden is False
 
 
 def test__deactivate_task__mixed_statuses__all_notified(
