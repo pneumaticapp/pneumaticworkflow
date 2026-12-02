@@ -3,7 +3,6 @@ from datetime import timezone as tz
 from typing import Dict, Optional
 
 from django.contrib.auth import get_user_model
-from django.db.models import Q
 
 from src.logs.events import AuditEventService
 from src.notifications.tasks import send_due_date_changed
@@ -334,10 +333,6 @@ class TaskService(
                         start_date = task.date_completed
             elif rule in DueDateRule.FIELD_RULES:
                 field = TaskField.objects.filter(
-                    (
-                        Q(task__workflow_id=self.instance.workflow_id) |
-                        Q(kickoff__workflow_id=self.instance.workflow_id)
-                    ),
                     workflow_id=self.instance.workflow_id,
                     api_name=raw_due_date.source_id,
                     type=FieldType.DATE,
