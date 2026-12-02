@@ -60,6 +60,83 @@ TEMPLATE_RUN_ALL_TYPES_EXAMPLE = OpenApiExample(
     request_only=True,
 )
 
+TEMPLATE_RUN_SELECTIONS_EXAMPLE = OpenApiExample(
+    'Selection fields (radio, dropdown, checkbox)',
+    description=(
+        'Send selection value texts from kickoff.fields[].selections, '
+        'not selection ids. Checkbox must be an array of strings. '
+        'Discover fields via '
+        '`GET /templates?is_active=true&search=<template name>`.'
+    ),
+    value={
+        'name': 'Approve purchase',
+        'is_urgent': False,
+        'kickoff': {
+            'decision': 'Approved',
+            'department': 'Engineering',
+            'approvals': ['Legal', 'Finance'],
+        },
+    },
+    request_only=True,
+)
+
+TEMPLATE_RUN_FILE_EXAMPLE = OpenApiExample(
+    'File field (upload first)',
+    description=(
+        '1) POST multipart file to the file service /upload and read '
+        'public_url from the response.\n  2) Send an array of Markdown '
+        'links "[name](public_url)" using exactly that public_url. '
+        'A bare filename, bare URL or file id is rejected.'
+    ),
+    value={
+        'name': 'Approve purchase',
+        'is_urgent': False,
+        'kickoff': {
+            'attachments': [
+                (
+                    '[invoice.pdf]'
+                    '(https://app.example.com/files/a1b2c3d4e5f60789)'
+                ),
+            ],
+        },
+    },
+    request_only=True,
+)
+
+TEMPLATE_RUN_USER_EXAMPLE = OpenApiExample(
+    'User field (email or group name)',
+    description=(
+        'Send an account user email or a group name (case-insensitive). '
+        'Numeric user ids are rejected.'
+    ),
+    value={
+        'name': 'Approve purchase',
+        'is_urgent': False,
+        'kickoff': {
+            'reviewer': 'jane@example.com',
+        },
+    },
+    request_only=True,
+)
+
+TEMPLATE_RUN_CLEAR_OPTIONAL_EXAMPLE = OpenApiExample(
+    'Clearing optional fields',
+    description=(
+        'Optional fields accept null, an empty string or an empty array. '
+        'Required fields must still be filled.'
+    ),
+    value={
+        'name': 'Approve purchase',
+        'is_urgent': False,
+        'kickoff': {
+            'details': None,
+            'website': '',
+            'approvals': [],
+        },
+    },
+    request_only=True,
+)
+
 # Template create
 
 TEMPLATE_CREATE_ACTIVE_EXAMPLE = OpenApiExample(
