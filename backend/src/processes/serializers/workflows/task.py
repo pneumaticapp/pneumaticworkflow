@@ -359,7 +359,8 @@ class TaskCompleteSerializer(
         help_text=(
             'Task output values keyed by field api_name (see '
             'GET /v2/tasks/{id} output). Required fields must be filled; '
-            'empty optional fields accept null, "" or []. Value format '
-            'per field type: see "Field values" in the API description.'
+            'empty optional fields accept null, "" or []. See the '
+            'request examples on this operation for value formats per '
+            'field type.'
         ),
     )

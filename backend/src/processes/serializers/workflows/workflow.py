@@ -175,8 +175,8 @@ class WorkflowCreateSerializer(
             'Kickoff values keyed by field api_name (see '
             'kickoff.fields of the template in GET /templates). '
             'Required fields must be filled; empty optional fields '
-            'accept null, "" or []. Value format per field type: see '
-            '"Field values" in the API description.'
+            'accept null, "" or []. See the request examples on this '
+            'operation for value formats per field type.'
         ),
     )
     due_date_tsp = TimeStampField(required=False, allow_null=True)
@@ -248,8 +248,8 @@ class WorkflowUpdateSerializer(
             'kickoff.fields of the template in GET /templates). '
             'Omitted keys retain their values. Required fields must '
             'be filled; empty optional fields accept null, "" or []. '
-            'Value format per field type: see "Field values" in the '
-            'API description.'
+            'See the request examples on run workflow for value '
+            'formats per field type.'
         ),
     )
     is_urgent = serializers.BooleanField(required=False)

@@ -46,9 +46,6 @@ TOO_MANY_REQUESTS_EXAMPLE = OpenApiExample(
     status_codes=['429'],
 )
 
-# Field values
-# Field formats: see "Field values" in src/openapi/reference.py
-
 FIELD_VALUE_ERROR_EXAMPLE = OpenApiExample(
     'Invalid field value',
     description=(

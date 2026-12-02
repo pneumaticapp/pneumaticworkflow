@@ -12,7 +12,7 @@ TEMPLATE_RUN_EXAMPLE = OpenApiExample(
         "Dataset fields use that dataset's items. Template owners "
         'can also use GET /templates/{id} (selections are objects '
         'with a value key). Values use the same formats as task '
-        'output (see "Field values" in the API description).'
+        'output.'
     ),
     value={
         'name': 'Onboard: Jane Doe',

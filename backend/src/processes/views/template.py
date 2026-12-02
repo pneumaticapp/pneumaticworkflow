@@ -694,9 +694,9 @@ class TemplateViewSet(
             'Template owners can also use GET /templates/{id}, where '
             '`selections` is a list of objects with a `value` key. '
             'Upload files first and use the returned `public_url` in '
-            'Markdown links. Value formats: see "Field values" in the '
-            'API description. On HTTP 400, read `details.api_name`. '
-            'Request examples below show kickoff field types.',
+            'Markdown links. On HTTP 400, read `details.api_name`. '
+            'Request examples below show value formats for kickoff '
+            'field types.',
             ACCESS_TEMPLATE_ACCESS,
         ),
         request=WorkflowCreateSerializer,
