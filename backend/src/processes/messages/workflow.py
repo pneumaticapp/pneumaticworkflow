@@ -195,3 +195,6 @@ MSG_PW_0092 = _(
     'Permission denied. You can delete a workflow only if you started it '
     'and no task in the workflow has been completed yet.',
 )
+MSG_PW_0093 = _(
+    'Permission denied. Only workflow owners can change this task',
+)

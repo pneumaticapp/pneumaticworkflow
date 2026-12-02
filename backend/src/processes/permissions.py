@@ -1,6 +1,4 @@
 import re
-
-
 from django.db.models import Exists, OuterRef, Q
 from rest_framework.permissions import BasePermission
 
@@ -16,7 +14,10 @@ from src.processes.messages.template import (
     MSG_PT_0069,
     MSG_PT_0070,
 )
-from src.processes.messages.workflow import MSG_PW_0092
+from src.processes.messages.workflow import (
+    MSG_PW_0092,
+    MSG_PW_0093,
+)
 from src.processes.models.templates.preset import TemplatePreset
 from src.processes.models.templates.template import Template
 from src.processes.models.workflows.checklist import Checklist
@@ -195,6 +196,8 @@ class WorkflowOwnerPermission(BasePermission):
     Non-admin workflow owners have viewer-level access only.
     """
 
+    message = MSG_PW_0093
+
     def has_permission(self, request, view):
         try:
             workflow_id = int(view.kwargs.get('pk'))
@@ -263,13 +266,34 @@ class WorkflowDeletePermission(BasePermission):
     """
 
     def has_permission(self, request, view):
+        is_admin = UserIsAdminOrAccountOwner().has_permission(request, view)
         if (
-            UserIsAdminOrAccountOwner().has_permission(request, view)
+            is_admin
             and WorkflowOwnerPermission().has_permission(request, view)
         ):
             return True
-        starter_permission = WorkflowStarterDeletePermission()
-        return starter_permission.has_permission(request, view)
+        if WorkflowStarterDeletePermission().has_permission(request, view):
+            return True
+
+        if is_admin:
+            self.message = WorkflowOwnerPermission.message
+        elif self._is_workflow_starter(request, view):
+            self.message = WorkflowStarterDeletePermission.message
+        else:
+            self.message = UserIsAdminOrAccountOwner.message
+        return False
+
+    @staticmethod
+    def _is_workflow_starter(request, view) -> bool:
+        try:
+            workflow_id = int(view.kwargs.get('pk'))
+        except (ValueError, TypeError):
+            return False
+        return Workflow.objects.filter(
+            pk=workflow_id,
+            account_id=request.user.account_id,
+            workflow_starter_id=request.user.id,
+        ).exists()
 
 
 class WorkflowMemberPermission(BasePermission):
