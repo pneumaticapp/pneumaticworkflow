@@ -36,6 +36,7 @@ from src.openapi.permission_docs import (
     ACCESS_ACCOUNT_OWNER,
     ACCESS_AUTH,
     ACCESS_WORKFLOW_COMMENT,
+    ACCESS_WORKFLOW_DELETE,
     ACCESS_WORKFLOW_EVENTS,
     ACCESS_WORKFLOW_MEMBER,
     ACCESS_WORKFLOW_OWNER,
@@ -72,6 +73,7 @@ from src.processes.permissions import (
     GuestWorkflowEventsPermission,
     GuestWorkflowPermission,
     WorkflowCommentPermission,
+    WorkflowDeletePermission,
     WorkflowMemberOrViewerPermission,
     WorkflowOwnerPermission,
 )
@@ -221,8 +223,15 @@ class WorkflowViewSet(
                 ExpiredSubscriptionPermission(),
                 WorkflowMemberOrViewerPermission(),
             )
+        if self.action == 'destroy':
+            return (
+                UserIsAuthenticated(),
+                BillingPlanPermission(),
+                ExpiredSubscriptionPermission(),
+                WorkflowDeletePermission(),
+                UsersOverlimitedPermission(),
+            )
         if self.action in (
-            'destroy',
             'terminate',
             'resume',
             'snooze',
@@ -488,7 +497,7 @@ class WorkflowViewSet(
     @extend_schema(
         tags=['Workflows'],
         summary='Terminate workflow',
-        description=ACCESS_WORKFLOW_OWNER,
+        description=ACCESS_WORKFLOW_DELETE,
         responses={
             204: EMPTY,
             401: UNAUTHORIZED,

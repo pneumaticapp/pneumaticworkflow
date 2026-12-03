@@ -191,3 +191,10 @@ MSG_PW_0093 = lambda task_name: format_lazy(
     _('Unable return to "{task_name}" because it is skipped on return.'),
     task_name=task_name,
 )
+MSG_PW_0094 = _(
+    'Permission denied. You can delete a workflow only if you started it '
+    'and no task in the workflow has been completed yet.',
+)
+MSG_PW_0095 = _(
+    'Permission denied. Only workflow owners can change this task',
+)
