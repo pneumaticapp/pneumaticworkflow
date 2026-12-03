@@ -3,9 +3,18 @@
 ### Developer Configuration
 Create a file ".env" with the following values in "backend" directory:
 ```shell
+BACKEND_URL=http://localhost:8001
+FRONTEND_URL=http://localhost
+FORMS_URL=http://localhost/forms
 ENVIRONMENT=Development
 ENABLE_LOGGING=no
 DJANGO_DEBUG=yes
+DJANGO_SETTINGS_MODULE=src.settings
+DJANGO_SECRET_KEY=django_secret_django_secret_django_secret
+POSTGRES_HOST=localhost
+POSTGRES_USER=postgres_user
+POSTGRES_PASSWORD=postgres_password
+POSTGRES_DB=postgres_db
 ```
 
 ## Installation
