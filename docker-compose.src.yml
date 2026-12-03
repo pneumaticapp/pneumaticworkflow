@@ -88,7 +88,7 @@ services:
              python manage.py collectstatic --no-input &&
              python manage.py init_periodic_tasks &&
              python manage.py compilemessages &&
-             gunicorn src.asgi:application --workers ${WORKERS_COUNT:-2} -k uvicorn_worker.UvicornWorker --worker-tmp-dir /dev/shm --bind unix:/tmp/gunicorn/pneumatic-backend.sock --timeout 200"
+             gunicorn src.asgi:application --workers ${WORKERS_COUNT:-2} -k uvicorn.workers.UvicornWorker --worker-tmp-dir /dev/shm --bind unix:/tmp/gunicorn/pneumatic-backend.sock --timeout 200"
     environment:
       BACKEND_URL: ${BACKEND_URL:-http://localhost:8001}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
@@ -512,7 +512,7 @@ services:
       FIREBASE_APP_ID: ${FIREBASE_APP_ID:-}
       FIREBASE_MEASUREMENT_ID: ${FIREBASE_MEASUREMENT_ID:-}
       RECAPTCHA_SITE_KEY: ${RECAPTCHA_SITE_KEY:-}
-    command: pm2-runtime start pm2.json --env production
+    command: pm2-runtime start pm2.json
     expose:
       - 8000
     networks:
