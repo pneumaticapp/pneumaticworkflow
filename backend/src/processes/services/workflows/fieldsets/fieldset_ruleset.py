@@ -183,7 +183,7 @@ class FieldSetRuleSetService(BaseModelService):
                 self._create_group_or(data=group_or_item)
 
     def _create_actions(self, **kwargs):
-        if kwargs.get('skip_validation') is False:
+        if not kwargs.get('skip_validation'):
             self.validate(**kwargs)
 
     def _get_fields_sum(self) -> Tuple[Decimal, bool]:
