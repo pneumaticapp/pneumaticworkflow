@@ -297,6 +297,9 @@ class WorkflowService(
         fieldsets = kickoff.fieldsets.filter(
             Q(rulesets__isnull=False)
             | Q(rules__isnull=False),
+        ).prefetch_related(
+            'rulesets__groups_or__groups_and',
+            'rulesets__fields',
         ).distinct()
         for fieldset in fieldsets:
             service = FieldSetService(

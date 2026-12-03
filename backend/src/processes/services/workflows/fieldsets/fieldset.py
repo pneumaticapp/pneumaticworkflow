@@ -95,7 +95,7 @@ class FieldSetService(BaseModelService):
         self._create_rulesets(instance_template, **kwargs)
 
     def validate_rules(self) -> bool:
-        rulesets = list(self.instance.rulesets.order_by('order', 'id').all())
+        rulesets = list(self.instance.rulesets.all())
         if rulesets:
             for ruleset in rulesets:
                 service = FieldSetRuleSetService(
