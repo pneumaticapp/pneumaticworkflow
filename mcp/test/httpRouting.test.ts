@@ -22,6 +22,7 @@ const fake = createFakePneumatic();
 const directory = mkdtempSync(join(tmpdir(), 'pneumatic-entry-'));
 const upstream = createServer();
 const receivedPaths: string[] = [];
+const metricsToken = 'test-metrics-token-123456';
 let proxy: ReturnType<typeof createEntryProxy>;
 let baseUrl: string;
 
@@ -41,6 +42,7 @@ beforeAll(async () => {
     TOKEN_SECRET: randomBytes(32).toString('hex'),
     OAUTH_REPLAY_FILE: replayFile,
     RATE_LIMIT_PER_MINUTE: '0',
+    METRICS_TOKEN: metricsToken,
     TRUST_PROXY: 'false',
   });
   if (config.transport !== 'http') throw new Error('HTTP configuration expected');
@@ -159,6 +161,20 @@ describe('public MCP entry', () => {
     expect(receivedPaths).toHaveLength(count);
     expect((await fetch(`${baseUrl}/mcp/unknown`)).status).toBe(404);
     expect(receivedPaths.at(-1)).toBe('/unknown');
+  });
+
+  it('keeps health and metrics reachable internally but outside the public entry', async () => {
+    const options = { headers: { Host: new URL(baseUrl).host, Authorization: `Bearer ${metricsToken}` } };
+    const internalUrl = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+    for (const path of ['/healthz', '/metrics']) {
+      expect((await fetch(`${internalUrl}${path}`, options)).status).toBe(200);
+    }
+
+    const count = receivedPaths.length;
+    for (const path of ['/healthz', '/metrics', '/mcp/healthz', '/mcp/MeTrIcS/?test=1']) {
+      expect((await fetch(`${baseUrl}${path}`, options)).status).toBe(404);
+    }
+    expect(receivedPaths).toHaveLength(count);
   });
 
   it('serves a one-time browser upload through the public entry', async () => {
