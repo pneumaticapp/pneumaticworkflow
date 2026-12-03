@@ -495,10 +495,10 @@ class TestWorkflowUpdateVersionService:
         assert kickoff_fields.filter(
             type=FieldType.TEXT,
         ).first().is_required is False
-        # No Show rulesets → apply_field_rulesets resets is_hidden
+        # Template has is_hidden=True → version update syncs it
         assert kickoff_fields.filter(
             type=FieldType.TEXT,
-        ).first().is_hidden is False
+        ).first().is_hidden is True
         assert kickoff_fields.filter(
             type=FieldType.CHECKBOX,
         ).first().is_hidden is False

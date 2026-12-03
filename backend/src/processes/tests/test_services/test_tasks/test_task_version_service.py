@@ -3545,10 +3545,9 @@ def test_update_from_version__no_fieldsets__skip(mocker):
     update_fieldsets_mock.assert_not_called()
 
 
+def test__update_field__syncs_template_is_hidden():
 
-def test__update_field__preserves_runtime_is_hidden():
-
-    """ Version update does not overwrite runtime is_hidden. """
+    """ Version update syncs is_hidden from template data. """
 
     # arrange
     user = create_test_owner()
@@ -3593,16 +3592,16 @@ def test__update_field__preserves_runtime_is_hidden():
     # act — version update brings is_hidden=True in template
     field, created = service._update_field(field_data=field_data)
 
-    # assert — runtime is_hidden preserved, name updated
+    # assert — template is_hidden synced, name updated
     assert created is False
-    assert field.is_hidden is False
+    assert field.is_hidden is True
     assert field.name == 'Test Field updated'
 
 
-def test__update_field__fieldset__preserves_runtime_is_hidden():
+def test__update_field__fieldset__syncs_template_is_hidden():
 
     """
-    Version update with fieldset does not overwrite runtime is_hidden.
+    Version update with fieldset syncs is_hidden from template data.
     """
 
     # arrange
@@ -3656,7 +3655,7 @@ def test__update_field__fieldset__preserves_runtime_is_hidden():
         fieldset=fieldset,
     )
 
-    # assert — runtime is_hidden preserved, name updated
+    # assert — template is_hidden synced, name updated
     assert created is False
-    assert field.is_hidden is False
+    assert field.is_hidden is True
     assert field.name == 'Hidden field updated'

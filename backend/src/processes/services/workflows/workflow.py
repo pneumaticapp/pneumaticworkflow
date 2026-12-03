@@ -254,21 +254,11 @@ class WorkflowService(
             if field.is_hidden != was_hidden:
                 fields_to_update.append(field)
 
-        # Unhide fields whose Show rulesets were all removed:
-        # they keep is_hidden=True but no longer appear in
-        # rules_by_field, so apply_rulesets never resets them.
         fields_with_show = {
             field_id
             for field_id, rules in rules_by_field.items()
             if any(r.type_show for r in rules)
         }
-        for field in fields_by_api_name.values():
-            if (
-                field.is_hidden
-                and field.id not in fields_with_show
-            ):
-                field.is_hidden = False
-                fields_to_update.append(field)
 
         if fields_to_update:
             TaskField.objects.bulk_update(
