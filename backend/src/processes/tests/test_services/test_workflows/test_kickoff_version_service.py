@@ -93,7 +93,7 @@ def test__update_field__no_fieldset__ok():
 def test__update_field__fieldset__ok():
 
     """
-    fieldset provided — is_hidden defaults to False (model default)
+    fieldset provided — is_hidden synced from template data
     """
 
     # arrange
@@ -146,7 +146,7 @@ def test__update_field__fieldset__ok():
     assert field.name == 'Number field'
     assert field.type == FieldType.NUMBER
     assert field.is_required is False
-    assert field.is_hidden is False
+    assert field.is_hidden is True
     assert field.order == 2
 
 

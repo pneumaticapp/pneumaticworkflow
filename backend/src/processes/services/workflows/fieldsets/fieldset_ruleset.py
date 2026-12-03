@@ -95,11 +95,10 @@ class FieldSetRuleSetService(BaseModelService):
         **kwargs,
     ):
         if fields_api_names is None and instance_template:
-            fields_api_names = list(
-                instance_template.fields.values_list(
-                    'api_name', flat=True,
-                ),
-            )
+            fields_api_names = [
+                f.api_name
+                for f in instance_template.fields.all()
+            ]
 
         if fields_api_names:
             task_fields = TaskField.objects.filter(

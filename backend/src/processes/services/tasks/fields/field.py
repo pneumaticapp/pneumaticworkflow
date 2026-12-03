@@ -301,13 +301,13 @@ class TaskFieldService(BaseWorkflowService):
         )
 
     def _has_show_rulesets(self) -> bool:
-        if hasattr(self, 'instance_template'):
-            return self.instance_template.rulesets.filter(
-                type=FieldRuleType.SHOW,
-            ).exists()
         return any(
             r.type == FieldRuleType.SHOW
-            for r in self.instance.rulesets.all()
+            for r in (
+                self.instance_template.rulesets.all()
+                if hasattr(self, 'instance_template')
+                else self.instance.rulesets.all()
+            )
         )
 
     def _get_valid_value(self, raw_value: Any) -> FieldData:
