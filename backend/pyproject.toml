@@ -2,7 +2,7 @@
 name = "pneumatic-backend"
 version = "0.1.0"
 description = ""
-authors = ["azat.zakirov <zakirmalay@gmail.com>"]
+authors = ["joseph.vreeken <joseph.vreeken@pneumatic.app>"]
 readme = "README.md"
 packages = [{include = "src"}]
 
