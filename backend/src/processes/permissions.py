@@ -15,8 +15,8 @@ from src.processes.messages.template import (
     MSG_PT_0070,
 )
 from src.processes.messages.workflow import (
-    MSG_PW_0092,
-    MSG_PW_0093,
+    MSG_PW_0094,
+    MSG_PW_0095,
 )
 from src.processes.models.templates.preset import TemplatePreset
 from src.processes.models.templates.template import Template
@@ -196,7 +196,7 @@ class WorkflowOwnerPermission(BasePermission):
     Non-admin workflow owners have viewer-level access only.
     """
 
-    message = MSG_PW_0093
+    message = MSG_PW_0095
 
     def has_permission(self, request, view):
         try:
@@ -230,7 +230,7 @@ class WorkflowStarterDeletePermission(BasePermission):
     allows it and no workflow task has been completed yet.
     """
 
-    message = MSG_PW_0092
+    message = MSG_PW_0094
 
     def has_permission(self, request, view):
         try:
