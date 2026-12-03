@@ -35,7 +35,7 @@ from src.openapi.responses import (
     UNAUTHORIZED,
     VALIDATION_ERROR,
 )
-from src.openapi.examples import DATASET_CREATE_EXAMPLE
+from src.openapi.examples import DATASET_CREATE_EXAMPLES
 from src.utils.validation import raise_validation_error
 
 
@@ -121,7 +121,7 @@ class DatasetViewSet(
         summary='Create dataset',
         description=ACCESS_ADMIN,
         request=DatasetSerializer,
-        examples=[DATASET_CREATE_EXAMPLE],
+        examples=DATASET_CREATE_EXAMPLES,
         responses={
             201: DatasetSerializer,
             400: VALIDATION_ERROR,
