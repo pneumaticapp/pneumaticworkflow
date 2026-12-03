@@ -163,17 +163,6 @@ MSG_PW_0080 = lambda task_name: format_lazy(
     ),
     task_name=task_name,
 )
-MSG_PW_0092 = lambda task_name: format_lazy(
-    _(
-        'Unable return to "{task_name}" because it is skipped on return '
-        'and there are no tasks before it.',
-    ),
-    task_name=task_name,
-)
-MSG_PW_0093 = lambda task_name: format_lazy(
-    _('Unable return to "{task_name}" because it is skipped on return.'),
-    task_name=task_name,
-)
 MSG_PW_0081 = _("A workflow can't return to a later task.")
 MSG_PW_0082 = _("There is no group with the specified ID.")
 MSG_PW_0083 = _("You must supply a comment.")
@@ -191,10 +180,21 @@ MSG_PW_0090 = _(
     'The user or group specified for a "User" field does not exist.',
 )
 MSG_PW_0091 = _('Guest')
-MSG_PW_0092 = _(
+MSG_PW_0092 = lambda task_name: format_lazy(
+    _(
+        'Unable return to "{task_name}" because it is skipped on return '
+        'and there are no tasks before it.',
+    ),
+    task_name=task_name,
+)
+MSG_PW_0093 = lambda task_name: format_lazy(
+    _('Unable return to "{task_name}" because it is skipped on return.'),
+    task_name=task_name,
+)
+MSG_PW_0094 = _(
     'Permission denied. You can delete a workflow only if you started it '
     'and no task in the workflow has been completed yet.',
 )
-MSG_PW_0093 = _(
+MSG_PW_0095 = _(
     'Permission denied. Only workflow owners can change this task',
 )
