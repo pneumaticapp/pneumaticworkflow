@@ -1306,18 +1306,6 @@ class WorkflowActionService:
                 rulesets=rulesets,
                 task_id=task.id,
             )
-            task_fieldsets = FieldSet.objects.filter(
-                task=task,
-                rulesets__isnull=False,
-            ).distinct()
-            for fieldset in task_fieldsets:
-                service = FieldSetService(
-                    user=self.user,
-                    instance=fieldset,
-                    is_superuser=self.is_superuser,
-                    auth_type=self.auth_type,
-                )
-                service.validate_rules()
 
             required_empty_field = (
                 TaskField.objects
@@ -1336,6 +1324,19 @@ class WorkflowActionService:
                     field_api_name=required_empty_field.api_name,
                     message=str(messages.MSG_PW_0023),
                 )
+
+            task_fieldsets = FieldSet.objects.filter(
+                task=task,
+                rulesets__isnull=False,
+            ).distinct()
+            for fieldset in task_fieldsets:
+                service = FieldSetService(
+                    user=self.user,
+                    instance=fieldset,
+                    is_superuser=self.is_superuser,
+                    auth_type=self.auth_type,
+                )
+                service.validate_rules()
 
             AnalyticService.task_completed(
                 user=self.user,
