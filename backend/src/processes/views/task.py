@@ -40,8 +40,9 @@ from src.openapi.permission_docs import (
     ACCESS_TASK_REVERT,
 )
 from src.openapi.responses import (
-    FIELD_VALIDATION_ERROR,
     EMPTY,
+    FIELD_VALIDATION_ERROR,
+    FIELD_VALUE_ERROR,
     FORBIDDEN,
     NOT_FOUND,
     UNAUTHORIZED,
@@ -55,7 +56,7 @@ from src.openapi.misc_contract_serializers import (
     TASK_WEBHOOK_EXAMPLE_PARAMS,
     TaskWebhookPayloadExampleSerializer,
 )
-from src.openapi.examples import TASK_COMPLETE_EXAMPLE
+from src.openapi.examples import TASK_COMPLETE_EXAMPLES
 from src.processes.enums import WorkflowEventType
 from src.processes.filters import (
     TaskWebhookFilterSet,
@@ -717,15 +718,21 @@ class TaskViewSet(
             'workflow must be running; required output fields, checklist '
             'selections and child workflows must be completed. For tasks '
             'requiring all performers, each performer completes their '
-            'own assignment. Output is keyed by field api_name; read '
-            'GET /v2/tasks/{id} for field types and selections.\n\n'
+            'own assignment.\n\n'
+            'Build `output` keyed by field `api_name`. Read field '
+            'metadata from GET /v2/tasks/{id} (`output[].api_name`, '
+            '`type`, `is_required`, `selections`). Upload files first '
+            'and use the returned `public_url` in Markdown links. On '
+            'HTTP 400, read `details.api_name` for the failing field. '
+            'Request examples below show value formats for each field '
+            'type.\n\n'
             f'{ACCESS_TASK_COMPLETE}'
         ),
         request=TaskCompleteSerializer,
-        examples=[TASK_COMPLETE_EXAMPLE],
+        examples=TASK_COMPLETE_EXAMPLES,
         responses={
             200: TaskSerializer,
-            400: VALIDATION_ERROR,
+            400: FIELD_VALUE_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
             404: NOT_FOUND,
