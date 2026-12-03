@@ -39,14 +39,6 @@ gen_password() {
     openssl rand -base64 "${1:-32}" | tr -d "=+/" | cut -c1-"${2:-25}"
 }
 
-quote_dotenv_value() {
-    local value="$1"
-    value=${value//\\/\\\\}
-    value=${value//\"/\\\"}
-    value=${value//\$/\$\$}
-    printf '"%s"' "$value"
-}
-
 set_env_var() {
     local name="$1" value="$2" escaped
     if grep -qE "^#?\s*${name}=" "$ENV_FILE"; then
@@ -55,7 +47,7 @@ set_env_var() {
         sed -i "s|^#\?\s*${name}=.*|${name}=${escaped}|" "$ENV_FILE"
     else
         [ -z "$(tail -c1 "$ENV_FILE")" ] || echo "" >> "$ENV_FILE"
-        printf '%s=%s\n' "$name" "$value" >> "$ENV_FILE"
+        echo "${name}=${value}" >> "$ENV_FILE"
     fi
 }
 
@@ -422,18 +414,13 @@ elif [ -z "$_logs_enable" ]; then
         done
 
         if [ "$_logs_backend" = otlp ]; then
-            _logs_otlp_url_pattern='^https?://([[:alnum:]_.-]+|\[[[:xdigit:]:.]+\])(:[0-9]{1,5})?([/?][^#[:space:]]*)?$'
-            while true; do
-                prompt_value _logs_otlp_endpoint "Enter the OTLP/HTTP receiver URL: "
-                [[ "$_logs_otlp_endpoint" =~ $_logs_otlp_url_pattern ]] && break
-                print_error "Enter a valid http:// or https:// receiver URL with a host."
-            done
+            prompt_value _logs_otlp_endpoint "Enter the OTLP/HTTP receiver URL: "
             prompt_value _logs_otlp_auth "Enter the authorization header value, e.g. \"Bearer <token>\". Leave empty if the receiver has no authentication (Loki of logging/grafana): "
             _logs_updates+=(
                 "LOGS_ENABLE=yes"
                 "LOGS_BACKEND=otlp"
-                "LOGS_OTLP_EXPORT_ENDPOINT=$(quote_dotenv_value "$_logs_otlp_endpoint")"
-                "LOGS_OTLP_EXPORT_AUTH=$(quote_dotenv_value "$_logs_otlp_auth")"
+                "LOGS_OTLP_EXPORT_ENDPOINT=$_logs_otlp_endpoint"
+                "LOGS_OTLP_EXPORT_AUTH=$_logs_otlp_auth"
             )
 
             print_warning "Logging: OTLP mode. Only the OpenTelemetry collector runs on this machine."
@@ -481,15 +468,15 @@ elif [ -z "$_logs_enable" ]; then
             _logs_updates+=(
                 "LOGS_ENABLE=yes"
                 "LOGS_BACKEND=elasticsearch"
-                "LOGS_ELASTICSEARCH_URL=$(quote_dotenv_value "$_logs_es_url")"
-                "LOGS_ELASTICSEARCH_API_KEY=$(quote_dotenv_value "$_logs_es_api_key")"
-                "LOGS_ELASTICSEARCH_USER=$(quote_dotenv_value "$_logs_es_user")"
-                "LOGS_ELASTICSEARCH_PASSWORD=$(quote_dotenv_value "$_logs_es_password")"
+                "LOGS_ELASTICSEARCH_URL=$_logs_es_url"
+                "LOGS_ELASTICSEARCH_API_KEY=$_logs_es_api_key"
+                "LOGS_ELASTICSEARCH_USER=$_logs_es_user"
+                "LOGS_ELASTICSEARCH_PASSWORD=$_logs_es_password"
             )
 
             print_info "Logging: Elasticsearch mode. Only the OpenTelemetry collector runs on this machine."
             print_info "Elasticsearch and Kibana must run on a separate storage server (logging/elasticsearch)."
-            print_info "Undelivered batches are kept in the otel-queue volume and survive collector restarts."
+            print_info "Undelivered batches are kept on disk in ./otel-queue and survive collector restarts."
             print_warning "The collector connects to Elasticsearch over HTTPS and must trust its certificate."
             print_warning "Copy logging/elasticsearch/certs/ca/ca.crt from the storage server to otel-collector/es-ca.crt"
             print_warning "on this machine. For a publicly trusted certificate, set LOGS_ELASTICSEARCH_CA_FILE= (empty)."
@@ -557,6 +544,15 @@ if [ ${#_mcp_updates[@]} -gt 0 ]; then
     write_env_vars "${_mcp_updates[@]}"
 fi
 
+# 3.1.7 Prepare the collector queue directory (owned by the uid of the collector image)
+if [ "$_logs_enable" = yes ] && [ "$_logs_backend" = elasticsearch ]; then
+    mkdir -p ./otel-queue
+    if ! output=$(docker run --rm -v "$SCRIPT_DIR/otel-queue:/q" alpine chown 10001:10001 /q 2>&1); then
+        print_error "$output"
+        exit 1
+    fi
+fi
+
 # 2.9 Write SeaweedFS S3 config (only on first setup, same guard as passwords)
 # We generate this file directly because seaweedfs-filer does not natively support env variables for S3 credentials
 if [ "$ENV_FILE_CREATED" = true ]; then
@@ -620,26 +616,16 @@ esac
 print_info "Selected configuration: $COMPOSE_LABEL"
 echo ""
 
-compose() {
-    if [ -n "$COMPOSE_TAG" ]; then
-        TAG="$COMPOSE_TAG" docker compose "${COMPOSE_ARGS[@]}" "$@"
-    else
-        docker compose "${COMPOSE_ARGS[@]}" "$@"
-    fi
-}
-
 # 3.2 Start containers
-if [ "$_logs_enable" = yes ] && [ "$_logs_backend" = elasticsearch ]; then
-    if ! output=$(compose --profile logs-elasticsearch up --no-start --no-deps otel-collector 2>&1) ||
-       ! output=$(docker run --rm --volumes-from pneumatic-otel-collector alpine chown 10001:10001 /var/lib/otelcol 2>&1); then
-        print_error "$output"
-        exit 1
-    fi
-fi
 
 echo "Starting Docker containers..."
 
-if output=$(compose up -d 2>&1); then
+if [ -n "$COMPOSE_TAG" ]; then
+    output=$(TAG="$COMPOSE_TAG" docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1)
+else
+    output=$(docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1)
+fi
+if [ $? -eq 0 ]; then
   print_info "Done"
 else
   print_error "$output"
