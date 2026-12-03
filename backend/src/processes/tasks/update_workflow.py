@@ -20,6 +20,7 @@ from src.processes.tasks.tasks import UserModel
 from src.storage.tasks import (
     schedule_sync_workflow_attachment_permissions,
 )
+from src.utils.logging import capture_sentry_exception
 
 
 def _update_workflows(
@@ -44,36 +45,46 @@ def _update_workflows(
     version_dict = template_version.data
 
     for _workflow in template.workflows.all().only('id'):
-        with transaction.atomic():
-            workflow = Workflow.objects.select_for_update().get(
-                id=_workflow.id,
+        try:
+            with transaction.atomic():
+                workflow = Workflow.objects.select_for_update().get(
+                    id=_workflow.id,
+                )
+                if not workflow.is_version_lower(version):
+                    continue
+                if workflow.status == WorkflowStatus.DONE:
+                    template_owner_ids = Template.objects.filter(
+                        id=workflow.template_id,
+                    ).get_owners_as_users()
+                    # Guardian: set change + TEMPLATE_OWNER view
+                    perm_svc = WorkflowPermissionService(workflow)
+                    perm_svc.set_view_and_change(
+                        user_ids=list(template_owner_ids),
+                    )
+                    schedule_sync_workflow_attachment_permissions(
+                        workflow.id,
+                    )
+                else:
+                    version_service = WorkflowUpdateVersionService(
+                        instance=workflow,
+                        user=updated_by,
+                        auth_type=auth_type,
+                        is_superuser=is_superuser,
+                        sync=sync,
+                    )
+                    version_service.update_from_version(
+                        data=version_dict,
+                        version=version,
+                    )
+        except Exception as exc:  # noqa: BLE001
+            capture_sentry_exception(
+                ex=exc,
+                data={
+                    'workflow_id': _workflow.id,
+                    'template_id': template_id,
+                    'version': version,
+                },
             )
-            if not workflow.is_version_lower(version):
-                continue
-            if workflow.status == WorkflowStatus.DONE:
-                template_owner_ids = Template.objects.filter(
-                    id=workflow.template_id,
-                ).get_owners_as_users()
-                # Guardian: set change + TEMPLATE_OWNER view
-                perm_svc = WorkflowPermissionService(workflow)
-                perm_svc.set_view_and_change(
-                    user_ids=list(template_owner_ids),
-                )
-                schedule_sync_workflow_attachment_permissions(
-                    workflow.id,
-                )
-            else:
-                version_service = WorkflowUpdateVersionService(
-                    instance=workflow,
-                    user=updated_by,
-                    auth_type=auth_type,
-                    is_superuser=is_superuser,
-                    sync=sync,
-                )
-                version_service.update_from_version(
-                    data=version_dict,
-                    version=version,
-                )
 
 
 @shared_task(

@@ -17,6 +17,7 @@ from src.processes.models.workflows.fields import (
     FieldSelection,
     TaskField,
 )
+from src.processes.models.workflows.fieldset import FieldSet
 from src.processes.services.condition_check.service import (
     ConditionCheckService,
 )
@@ -999,6 +1000,55 @@ def test_check__number__less_than__field_empty__fail():
     assert result is False
 
 
+def test_check__number__kickoff_fieldset_field__equal__ok():
+
+    """Check resolves a number field that belongs only to a fieldset."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    second_task = workflow.tasks.last()
+    fieldset = FieldSet.objects.create(
+        account=owner.account,
+        workflow=workflow,
+        kickoff=workflow.kickoff_instance,
+        name='Kickoff fieldset',
+    )
+    field = TaskField.objects.create(
+        name='Number field',
+        api_name='number-1',
+        fieldset=fieldset,
+        type=FieldType.NUMBER,
+        value='100',
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='100',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
+    assert result is True
+
+
 # endregion
 
 # region string
@@ -1553,6 +1603,55 @@ def test_check__string__not_contain__no_match__ok():
     assert result is True
 
 
+def test_check__string__kickoff_fieldset_field__equal__ok():
+
+    """Check resolves a string field that belongs only to a fieldset."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    second_task = workflow.tasks.last()
+    fieldset = FieldSet.objects.create(
+        account=owner.account,
+        workflow=workflow,
+        kickoff=workflow.kickoff_instance,
+        name='Kickoff fieldset',
+    )
+    field = TaskField.objects.create(
+        name='String field',
+        api_name='string-1',
+        fieldset=fieldset,
+        type=FieldType.STRING,
+        value='Captain Marvel',
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='Captain Marvel',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
+    assert result is True
+
+
 # endregion
 
 # region file
@@ -1752,6 +1851,62 @@ def test_check__file__not_exist__has_attachment__fail():
 
     # assert
     assert result is False
+
+
+def test_check__file__kickoff_fieldset_field__exist__ok():
+
+    """Check resolves a file field that belongs only to a fieldset."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    second_task = workflow.tasks.last()
+    fieldset = FieldSet.objects.create(
+        account=owner.account,
+        workflow=workflow,
+        kickoff=workflow.kickoff_instance,
+        name='Kickoff fieldset',
+    )
+    field = TaskField.objects.create(
+        name='File field',
+        api_name='file-1',
+        fieldset=fieldset,
+        type=FieldType.FILE,
+        value='some png url',
+        workflow=workflow,
+        account=owner.account,
+    )
+    Attachment.objects.create(
+        file_id='12345678-1234-5678-1234-567812345678',
+        source_type=SourceType.TASK,
+        access_type=AccessType.ACCOUNT,
+        account=owner.account,
+        output=field,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EXIST,
+        field_type=field.type,
+        field=field.api_name,
+        value=None,
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
+    assert result is True
 
 
 # endregion
@@ -2065,6 +2220,107 @@ def test_check__dropdown__not_exist__first_selected__fail():
 
     # assert
     assert result is False
+
+
+def test_check__dropdown__kickoff_fieldset_field__equal__ok():
+
+    """Check resolves a dropdown that belongs only to a kickoff fieldset."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    second_task = workflow.tasks.last()
+    fieldset = FieldSet.objects.create(
+        account=owner.account,
+        workflow=workflow,
+        kickoff=workflow.kickoff_instance,
+        name='Kickoff fieldset',
+    )
+    field = TaskField.objects.create(
+        name='Status',
+        api_name='status-dropdown',
+        fieldset=fieldset,
+        type=FieldType.DROPDOWN,
+        value='skip',
+        workflow=workflow,
+        account=owner.account,
+    )
+    FieldSelection.objects.create(field=field, api_name='skip', value='Skip')
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='skip',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
+    assert result is True
+
+
+def test_check__dropdown__task_fieldset_field__equal__ok():
+
+    """Check resolves a dropdown that belongs only to a task fieldset."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    first_task = workflow.tasks.first()
+    second_task = workflow.tasks.last()
+    fieldset = FieldSet.objects.create(
+        account=owner.account,
+        workflow=workflow,
+        task=first_task,
+        name='Task fieldset',
+    )
+    field = TaskField.objects.create(
+        name='Status',
+        api_name='status-dropdown',
+        fieldset=fieldset,
+        type=FieldType.DROPDOWN,
+        value='skip',
+        workflow=workflow,
+        account=owner.account,
+    )
+    FieldSelection.objects.create(field=field, api_name='skip', value='Skip')
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='skip',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
+    assert result is True
 
 
 # endregion
@@ -2694,6 +2950,55 @@ def test_check__checkbox__not_contain__both_selected__fail():
     assert result is False
 
 
+def test_check__checkbox__kickoff_fieldset_field__exist__ok():
+
+    """Check resolves a checkbox field that belongs only to a fieldset."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    second_task = workflow.tasks.last()
+    fieldset = FieldSet.objects.create(
+        account=owner.account,
+        workflow=workflow,
+        kickoff=workflow.kickoff_instance,
+        name='Kickoff fieldset',
+    )
+    field = TaskField.objects.create(
+        name='Checkbox field',
+        api_name='checkbox-1',
+        fieldset=fieldset,
+        type=FieldType.CHECKBOX,
+        value='select-1',
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EXIST,
+        field_type=field.type,
+        field=field.api_name,
+        value=None,
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
+    assert result is True
+
+
 # endregion
 
 # region date
@@ -3296,6 +3601,55 @@ def test_check__date__less_than__field_less__ok():
     assert result is True
 
 
+def test_check__date__kickoff_fieldset_field__equal__ok():
+
+    """Check resolves a date field that belongs only to a fieldset."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    second_task = workflow.tasks.last()
+    fieldset = FieldSet.objects.create(
+        account=owner.account,
+        workflow=workflow,
+        kickoff=workflow.kickoff_instance,
+        name='Kickoff fieldset',
+    )
+    field = TaskField.objects.create(
+        name='Date field',
+        api_name='date-1',
+        fieldset=fieldset,
+        type=FieldType.DATE,
+        value=1740087999,
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='1740087999',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
+    assert result is True
+
+
 # endregion
 
 # region user
@@ -3560,6 +3914,56 @@ def test_check__user__exist__user_set__ok():
     )
 
     # assert
+    assert result is True
+
+
+def test_check__user__kickoff_fieldset_field__equal__ok():
+
+    """Check resolves a user field that belongs only to a fieldset."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    second_task = workflow.tasks.last()
+    fieldset = FieldSet.objects.create(
+        account=owner.account,
+        workflow=workflow,
+        kickoff=workflow.kickoff_instance,
+        name='Kickoff fieldset',
+    )
+    field = TaskField.objects.create(
+        name='User field',
+        api_name='user-1',
+        fieldset=fieldset,
+        type=FieldType.USER,
+        value=owner.get_full_name(),
+        user_id=owner.id,
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value=owner.id,
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
     assert result is True
 
 
@@ -3953,6 +4357,56 @@ def test_check__group__not_exist__group_set__fail():
 
     # assert
     assert result is False
+
+
+def test_check__group__kickoff_fieldset_field__equal__ok():
+
+    """Check resolves a group field that belongs only to a fieldset."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    second_task = workflow.tasks.last()
+    fieldset = FieldSet.objects.create(
+        account=owner.account,
+        workflow=workflow,
+        kickoff=workflow.kickoff_instance,
+        name='Kickoff fieldset',
+    )
+    field = TaskField.objects.create(
+        name='Group field',
+        api_name='group-1',
+        fieldset=fieldset,
+        type=FieldType.USER,
+        value='1',
+        group_id=1,
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.GROUP,
+        field=field.api_name,
+        value='1',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
+    assert result is True
 
 
 # endregion

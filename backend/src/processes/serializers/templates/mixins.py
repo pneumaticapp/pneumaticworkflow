@@ -11,7 +11,9 @@ from src.processes.messages.template import MSG_PT_0041
 from src.processes.models.templates.kickoff import Kickoff
 from src.processes.models.templates.task import TaskTemplate
 from src.processes.models.templates.template import Template
+from src.processes.models.templates.fields import FieldTemplate
 from src.processes.models.templates.fieldset import FieldsetTemplate
+from src.generics.exceptions import BaseServiceException
 from src.processes.services.fieldsets.fieldset import (
     FieldSetTemplateService,
 )
@@ -254,6 +256,61 @@ class CustomValidationApiNameMixin:
 class FieldsetMixin:
 
     @staticmethod
+    def _build_step_fields_map(
+        fieldsets: list,
+    ) -> Dict[str, str]:
+
+        """Map shared field api_name → clone field api_name
+            for already-bound fieldsets on the step.
+            Uses two batch queries (shared fields + clone
+            fields) regardless of fieldset count. """
+
+        result: Dict[str, str] = {}
+        fs_with_shared = [
+            f for f in fieldsets
+            if f.shared_fieldset_id
+        ]
+        if not fs_with_shared:
+            return result
+        shared_ids = {
+            f.shared_fieldset_id
+            for f in fs_with_shared
+        }
+        shared_by_fs: Dict[int, list] = {}
+        for fs_id, api in (
+            FieldTemplate.objects.filter(
+                fieldset_id__in=shared_ids,
+            )
+            .order_by('fieldset_id', 'id')
+            .values_list('fieldset_id', 'api_name')
+        ):
+            shared_by_fs.setdefault(
+                fs_id, [],
+            ).append(api)
+        clone_by_fs: Dict[int, list] = {}
+        for fs_id, api in (
+            FieldTemplate.objects.filter(
+                fieldset_id__in=[
+                    f.id for f in fs_with_shared
+                ],
+            )
+            .order_by('fieldset_id', 'id')
+            .values_list('fieldset_id', 'api_name')
+        ):
+            clone_by_fs.setdefault(
+                fs_id, [],
+            ).append(api)
+        for fs in fs_with_shared:
+            for old, new in zip(
+                shared_by_fs.get(
+                    fs.shared_fieldset_id, [],
+                ),
+                clone_by_fs.get(fs.id, []),
+            ):
+                result[old] = new
+        return result
+
+    @staticmethod
     def create_or_update_fieldsets(
         fieldsets_data: List[Dict],
         template: Template,
@@ -265,13 +322,31 @@ class FieldsetMixin:
         """ Sync fieldsets for kickoff/task when activating a template.
 
             Existing fieldsets are matched by api_name and partially updated.
-            New ones with non-empty fields/rules are created as-is (preserves
-            draft api_names); compact shared_fieldset_id references are cloned
-            via create_from_shared. Fieldsets missing from the payload are
-            deleted. """
+            New ones with non-empty fields/rulesets are created as-is
+            (preserves draft api_names); compact shared_fieldset_id
+            references are cloned via create_from_shared. Fieldsets missing
+            from the payload are deleted. """
 
         instance = task or kickoff
-        existing_fieldsets = {f.api_name: f for f in instance.fieldsets.all()}
+        existing_fieldsets = {
+            f.api_name: f
+            for f in instance.fieldsets.all()
+        }
+
+        matched_existing = [
+            existing_fieldsets[fd.get('api_name')]
+            for fd in fieldsets_data
+            if (
+                fd.get('api_name')
+                and fd.get('api_name') in existing_fieldsets
+            )
+        ]
+        external_fields_map = (
+            FieldsetMixin._build_step_fields_map(
+                matched_existing,
+            )
+        )
+
         fieldsets_api_names = set()
         for fieldset_data in fieldsets_data:
             fieldset_api_name = fieldset_data.get('api_name')
@@ -290,7 +365,7 @@ class FieldsetMixin:
                         instance=fieldset,
                         user=user,
                     )
-                    service.partial_update_instance(
+                    service.partial_update(
                         order=fieldset_data['order'],
                         title=fieldset_data.get('title'),
                         description=fieldset_data.get('description'),
@@ -303,12 +378,12 @@ class FieldsetMixin:
                 # — create as-is to preserve field/rule api_names.
                 # Otherwise clone from shared.
                 try:
-                    # validated_data always has fields/rules defaults ([]).
+                    # validated_data always has fields/rulesets defaults ([]).
                     # Non-empty means payload is expanded — create as-is.
                     # Otherwise clone from shared (compact reference).
                     if (
                         fieldset_data.get('fields')
-                        or fieldset_data.get('rules')
+                        or fieldset_data.get('rulesets')
                     ):
                         fieldset = service.create(
                             name=(
@@ -333,7 +408,7 @@ class FieldsetMixin:
                                 or shared_fieldset.layout
                             ),
                             fields=fieldset_data.get('fields') or [],
-                            rules=fieldset_data.get('rules') or [],
+                            rulesets=fieldset_data.get('rulesets') or [],
                             order=fieldset_data['order'],
                             is_shared=False,
                             shared_fieldset_id=shared_fieldset.id,
@@ -342,21 +417,59 @@ class FieldsetMixin:
                             kickoff_id=kickoff.id if kickoff else None,
                         )
                     else:
-                        fieldset = service.create_from_shared(
-                            shared_fieldset_data=(
-                                FieldSetTemplateService.to_json(
-                                    shared_fieldset,
-                                )
-                            ),
-                            shared_fieldset_id=shared_fieldset.id,
-                            template_id=template.id,
-                            task_id=task.id if task else None,
-                            kickoff_id=kickoff.id if kickoff else None,
-                            order=fieldset_data['order'],
-                            api_name=fieldset_data.get('api_name'),
-                            title=fieldset_data.get('title'),
-                            description=fieldset_data.get('description'),
+                        shared_data = (
+                            FieldSetTemplateService.to_json(
+                                shared_fieldset,
+                            )
                         )
+                        fieldset = service.create_from_shared(
+                            shared_fieldset_data=shared_data,
+                            shared_fieldset_id=(
+                                shared_fieldset.id
+                            ),
+                            template_id=template.id,
+                            task_id=(
+                                task.id if task else None
+                            ),
+                            kickoff_id=(
+                                kickoff.id
+                                if kickoff else None
+                            ),
+                            order=fieldset_data['order'],
+                            api_name=fieldset_data.get(
+                                'api_name',
+                            ),
+                            title=fieldset_data.get(
+                                'title',
+                            ),
+                            description=fieldset_data.get(
+                                'description',
+                            ),
+                            external_fields_map=(
+                                external_fields_map
+                            ),
+                        )
+                        clone_apis = list(
+                            fieldset.fields
+                            .order_by('id')
+                            .values_list(
+                                'api_name', flat=True,
+                            ),
+                        )
+                        for sf, cf in zip(
+                            shared_data.get(
+                                'fields', [],
+                            ),
+                            clone_apis,
+                        ):
+                            external_fields_map[
+                                sf['api_name']
+                            ] = cf
+                except BaseServiceException as ex:
+                    raise_validation_error(
+                        api_name=fieldset_api_name,
+                        message=ex.message,
+                    )
                 except IntegrityError:
                     step_name = 'Kickoff' if kickoff else task.name
                     raise_validation_error(
@@ -401,39 +514,108 @@ class FieldsetMixin:
             as-is to avoid regenerating nested api_names. Compact
             shared_fieldset_id references are expanded via
             get_new_fieldset_data. Invalid or cross-account shared fieldsets
-            are dropped. """
+            are dropped.
+
+            Builds an external_fields_map (shared api_name → clone api_name)
+            so that cross-fieldset Show-rule references are resolved
+            correctly when multiple shared fieldsets are on the same step. """
 
         result = []
         if isinstance(fieldsets_data, list):
-            draft_api_names = self._get_draft_fieldset_api_names()
+            draft_api_names = (
+                self._get_draft_fieldset_api_names()
+            )
+            external_fields_map: Dict[str, str] = {}
+            account_id = self.context['user'].account_id
             for fieldset_data in fieldsets_data:
                 api_name = fieldset_data.get('api_name')
                 if api_name and api_name in draft_api_names:
+                    shared_id = fieldset_data.get(
+                        'shared_fieldset_id',
+                    )
+                    if shared_id:
+                        try:
+                            shared_fs = (
+                                FieldsetTemplate.objects.get(
+                                    account_id=account_id,
+                                    id=int(shared_id),
+                                    is_shared=True,
+                                )
+                            )
+                            shared_data = (
+                                FieldSetTemplateService
+                                .to_json(shared_fs)
+                            )
+                            for sf, ef in zip(
+                                shared_data.get(
+                                    'fields', [],
+                                ),
+                                fieldset_data.get(
+                                    'fields', [],
+                                ),
+                            ):
+                                external_fields_map[
+                                    sf['api_name']
+                                ] = ef['api_name']
+                        except (
+                            TypeError,
+                            ValueError,
+                            ObjectDoesNotExist,
+                        ):
+                            pass
                     result.append(fieldset_data)
                     continue
                 try:
-                    shared_fieldset_id = int(fieldset_data.get(
-                        'shared_fieldset_id',
-                    ))
-                    shared_fieldset = FieldsetTemplate.objects.get(
-                        account_id=self.context['user'].account_id,
-                        id=shared_fieldset_id,
-                        is_shared=True,
+                    shared_fieldset_id = int(
+                        fieldset_data.get(
+                            'shared_fieldset_id',
+                        ),
                     )
-                except (TypeError, ValueError, ObjectDoesNotExist):
-                    # Remove invalid or not existent fieldset
+                    shared_fieldset = (
+                        FieldsetTemplate.objects.get(
+                            account_id=account_id,
+                            id=shared_fieldset_id,
+                            is_shared=True,
+                        )
+                    )
+                except (
+                    TypeError,
+                    ValueError,
+                    ObjectDoesNotExist,
+                ):
                     continue
                 order = fieldset_data.get('order', 0)
                 service = FieldSetTemplateService()
-                new_fieldset_data = service.get_new_fieldset_data(
-                    shared_fieldset_data=FieldSetTemplateService.to_json(
+                shared_data = (
+                    FieldSetTemplateService.to_json(
                         shared_fieldset,
-                    ),
-                    api_name=fieldset_data.get('api_name'),
-                    title=fieldset_data.get('title'),
-                    description=fieldset_data.get('description'),
+                    )
                 )
+                new_fieldset_data = (
+                    service.get_new_fieldset_data(
+                        shared_fieldset_data=shared_data,
+                        api_name=fieldset_data.get(
+                            'api_name',
+                        ),
+                        title=fieldset_data.get('title'),
+                        description=fieldset_data.get(
+                            'description',
+                        ),
+                        external_fields_map=(
+                            external_fields_map
+                        ),
+                    )
+                )
+                for sf, nf in zip(
+                    shared_data.get('fields', []),
+                    new_fieldset_data.get('fields', []),
+                ):
+                    external_fields_map[
+                        sf['api_name']
+                    ] = nf['api_name']
                 new_fieldset_data['order'] = order
-                new_fieldset_data['shared_fieldset_id'] = shared_fieldset_id
+                new_fieldset_data[
+                    'shared_fieldset_id'
+                ] = shared_fieldset_id
                 result.append(new_fieldset_data)
         return result
