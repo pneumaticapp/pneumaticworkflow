@@ -50,6 +50,7 @@ class PublicGroupsViewSet(
     GenericViewSet,
 ):
 
+    queryset = UserGroup.objects.none()
     permission_classes = (PublicTemplatePermission,)
     filter_backends = [PneumaticFilterBackend]
     serializer_class = PublicGroupSerializer
