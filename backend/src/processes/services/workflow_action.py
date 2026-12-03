@@ -1278,6 +1278,7 @@ class WorkflowActionService:
                     Q(fieldset__task=task) | Q(task=task),
                     api_name__in=fields_values,
                 )
+                .prefetch_related('rulesets')
             )
             for field in fields:
                 service = TaskFieldService(

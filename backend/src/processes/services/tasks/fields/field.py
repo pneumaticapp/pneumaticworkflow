@@ -305,9 +305,10 @@ class TaskFieldService(BaseWorkflowService):
             return self.instance_template.rulesets.filter(
                 type=FieldRuleType.SHOW,
             ).exists()
-        return self.instance.rulesets.filter(
-            type=FieldRuleType.SHOW,
-        ).exists()
+        return any(
+            r.type == FieldRuleType.SHOW
+            for r in self.instance.rulesets.all()
+        )
 
     def _get_valid_value(self, raw_value: Any) -> FieldData:
         if raw_value in self.NULL_VALUES:

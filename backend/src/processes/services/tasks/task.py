@@ -220,9 +220,12 @@ class TaskService(
             .filter(task=instance_template)
             .values_list('id', flat=True)
         )
-        for field_template in instance_template.fields.exclude(
-            fieldset__in=active_fieldset_ids,
-        ):
+        field_templates = (
+            instance_template.fields
+            .exclude(fieldset__in=active_fieldset_ids)
+            .prefetch_related('rulesets__groups_or__groups_and')
+        )
+        for field_template in field_templates:
             service = TaskFieldService(user=self.user)
             service.create(
                 instance_template=field_template,

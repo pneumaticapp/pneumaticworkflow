@@ -152,7 +152,10 @@ class WorkflowUpdateVersionService(BaseUpdateVersionService):
         action_service.update_tasks_status()
         show_rulesets = (
             self.instance.field_rulesets
-            .filter(type=FieldRuleType.SHOW)
+            .filter(
+                type=FieldRuleType.SHOW,
+                field__is_deleted=False,
+            )
             .with_groups()
         )
         workflow_service.apply_field_rulesets(

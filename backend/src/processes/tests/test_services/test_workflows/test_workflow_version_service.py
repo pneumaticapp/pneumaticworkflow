@@ -1547,3 +1547,128 @@ class TestWorkflowUpdateVersionService:
         assert kickoff_field.value == '5'
         workflow.refresh_from_db()
         assert workflow.version == v2.version
+
+    def test_update_from_version__deleted_field_show_ruleset__ok(
+        self,
+    ):
+
+        """
+
+        BUG-V1 regression: when a template field with a Show
+        ruleset is removed, version update must exclude the
+        soft-deleted runtime field's rulesets from evaluation.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        task_tpl = template.tasks.get(number=1)
+
+        source_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Source',
+            task=task_tpl,
+            template=template,
+            account=account,
+        )
+        target_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Target',
+            task=task_tpl,
+            template=template,
+            account=account,
+            is_hidden=True,
+        )
+
+        # Show ruleset on target, depends on source
+        rs_tpl = FieldTemplateRuleSet.objects.create(
+            account=account,
+            template=template,
+            field=target_ft,
+            name='Show when yes',
+            type=FieldRuleType.SHOW,
+            order=1,
+            api_name='rs-show-tpl',
+        )
+        gor_tpl = FieldTemplateRuleGroupOr.objects.create(
+            account=account,
+            template=template,
+            ruleset=rs_tpl,
+            api_name='gor-tpl',
+        )
+        FieldTemplateRuleGroupAnd.objects.create(
+            account=account,
+            template=template,
+            group_or=gor_tpl,
+            field=source_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='yes',
+            api_name='gand-tpl',
+        )
+
+        # Version 1 — both fields + ruleset
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        task = workflow.tasks.get(number=1)
+        assert task.output.filter(
+            api_name=target_ft.api_name,
+        ).exists()
+
+        # Remove target field (and its ruleset) from template
+        rs_tpl.delete()
+        target_ft.delete()
+
+        # Version 2 — only source field, no ruleset
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act — must not raise
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert
+        task.refresh_from_db()
+        assert not task.output.filter(
+            api_name=target_ft.api_name,
+            is_deleted=False,
+        ).exists()
+        assert task.output.filter(
+            api_name=source_ft.api_name,
+            is_deleted=False,
+        ).exists()
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
