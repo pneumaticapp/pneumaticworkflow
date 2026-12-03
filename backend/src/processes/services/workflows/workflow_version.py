@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from src.notifications.tasks import (
     send_task_deleted_notification,
 )
+from src.processes.enums import FieldRuleType
 from src.processes.models.templates.template import Template
 from src.processes.models.workflows.task import Task
 from src.processes.services.base import (
@@ -149,4 +150,11 @@ class WorkflowUpdateVersionService(BaseUpdateVersionService):
             sync=self.sync,
         )
         action_service.update_tasks_status()
-        workflow_service.apply_field_rulesets()
+        show_rulesets = (
+            self.instance.field_rulesets
+            .filter(type=FieldRuleType.SHOW)
+            .with_groups()
+        )
+        workflow_service.apply_field_rulesets(
+            rulesets=show_rulesets,
+        )

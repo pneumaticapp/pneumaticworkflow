@@ -206,7 +206,7 @@ class TestWorkflowUpdateVersionService:
             sync=False,
         )
         update_tasks_status_mock.assert_called_once_with()
-        apply_field_rulesets_mock.assert_called_once_with()
+        assert apply_field_rulesets_mock.call_count == 1
         assert len(
             WorkflowPermissionService(workflow).get_users_with_change(),
         ) == 1
@@ -1445,3 +1445,105 @@ class TestWorkflowUpdateVersionService:
         # assert
         target.refresh_from_db()
         assert target.is_hidden is False
+
+    def test_update_from_version__validator_on_existing_data__ok(
+        self,
+    ):
+
+        """
+
+        BUG-VU regression: version update with a new validator
+        must not raise when existing kickoff data does not
+        satisfy the validator. Only Show rulesets are evaluated
+        during version update.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+
+        # Add a kickoff field to the template
+        amount_ft = FieldTemplate.objects.create(
+            type=FieldType.NUMBER,
+            name='Amount',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+
+        # Version 1: no validator
+        template.refresh_from_db()
+        TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        # Set kickoff value that would fail future validator
+        kickoff = workflow.kickoff_instance
+        kickoff_field = kickoff.output.get(
+            api_name=amount_ft.api_name,
+        )
+        kickoff_field.value = '5'
+        kickoff_field.save(update_fields=['value'])
+
+        # Add a validator ruleset to the template field
+        rs_tpl = FieldTemplateRuleSet.objects.create(
+            account=account,
+            template=template,
+            field=amount_ft,
+            name='Must be > 10',
+            type=FieldRuleType.VALIDATOR,
+            order=1,
+            api_name='rs-val-tpl',
+        )
+        gor_tpl = FieldTemplateRuleGroupOr.objects.create(
+            account=account,
+            template=template,
+            ruleset=rs_tpl,
+            api_name='gor-val-tpl',
+        )
+        FieldTemplateRuleGroupAnd.objects.create(
+            account=account,
+            template=template,
+            group_or=gor_tpl,
+            field=amount_ft.api_name,
+            operator=FieldRuleOperator.GREATER_THAN,
+            value='10',
+            api_name='gand-val-tpl',
+        )
+
+        # Version 2: with validator
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act — must not raise
+        svc.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — workflow updated, value preserved
+        kickoff_field.refresh_from_db()
+        assert kickoff_field.value == '5'
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
