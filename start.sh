@@ -489,7 +489,7 @@ elif [ -z "$_logs_enable" ]; then
 
             print_info "Logging: Elasticsearch mode. Only the OpenTelemetry collector runs on this machine."
             print_info "Elasticsearch and Kibana must run on a separate storage server (logging/elasticsearch)."
-            print_info "Undelivered batches are kept on disk in ./otel-queue and survive collector restarts."
+            print_info "Undelivered batches are kept in the otel-queue volume and survive collector restarts."
             print_warning "The collector connects to Elasticsearch over HTTPS and must trust its certificate."
             print_warning "Copy logging/elasticsearch/certs/ca/ca.crt from the storage server to otel-collector/es-ca.crt"
             print_warning "on this machine. For a publicly trusted certificate, set LOGS_ELASTICSEARCH_CA_FILE= (empty)."
@@ -557,15 +557,6 @@ if [ ${#_mcp_updates[@]} -gt 0 ]; then
     write_env_vars "${_mcp_updates[@]}"
 fi
 
-# 3.1.7 Prepare the collector queue directory (owned by the uid of the collector image)
-if [ "$_logs_enable" = yes ] && [ "$_logs_backend" = elasticsearch ]; then
-    mkdir -p ./otel-queue
-    if ! output=$(docker run --rm -v "$SCRIPT_DIR/otel-queue:/q" alpine chown 10001:10001 /q 2>&1); then
-        print_error "$output"
-        exit 1
-    fi
-fi
-
 # 2.9 Write SeaweedFS S3 config (only on first setup, same guard as passwords)
 # We generate this file directly because seaweedfs-filer does not natively support env variables for S3 credentials
 if [ "$ENV_FILE_CREATED" = true ]; then
@@ -629,16 +620,26 @@ esac
 print_info "Selected configuration: $COMPOSE_LABEL"
 echo ""
 
+compose() {
+    if [ -n "$COMPOSE_TAG" ]; then
+        TAG="$COMPOSE_TAG" docker compose "${COMPOSE_ARGS[@]}" "$@"
+    else
+        docker compose "${COMPOSE_ARGS[@]}" "$@"
+    fi
+}
+
 # 3.2 Start containers
+if [ "$_logs_enable" = yes ] && [ "$_logs_backend" = elasticsearch ]; then
+    if ! output=$(compose --profile logs-elasticsearch up --no-start --no-deps otel-collector 2>&1) ||
+       ! output=$(docker run --rm --volumes-from pneumatic-otel-collector alpine chown 10001:10001 /var/lib/otelcol 2>&1); then
+        print_error "$output"
+        exit 1
+    fi
+fi
 
 echo "Starting Docker containers..."
 
-if [ -n "$COMPOSE_TAG" ]; then
-    output=$(TAG="$COMPOSE_TAG" docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1)
-else
-    output=$(docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1)
-fi
-if [ $? -eq 0 ]; then
+if output=$(compose up -d 2>&1); then
   print_info "Done"
 else
   print_error "$output"

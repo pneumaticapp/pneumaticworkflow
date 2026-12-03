@@ -700,7 +700,7 @@ services:
       LOGS_ELASTICSEARCH_INDEX: ${LOGS_ELASTICSEARCH_INDEX:-logs-pneumatic.events.otel-default}
     volumes:
       - ./otel-collector:/etc/otel:ro
-      - ./otel-queue:/var/lib/otelcol
+      - otel-queue:/var/lib/otelcol
     expose:
       - 4318     # OTLP/HTTP receiver
       - 13133    # health_check extension
@@ -714,3 +714,4 @@ networks:
 volumes:
   backend-staticfiles:
   backend-socket:
+  otel-queue:
