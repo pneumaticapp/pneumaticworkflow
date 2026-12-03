@@ -69,6 +69,11 @@ class PermissionDoc:
     WorkflowOwnerPermission = (
         'Admin/account owner who started the workflow'
     )
+    WorkflowDeletePermission = (
+        'Admin/account owner who owns the workflow; or the workflow '
+        'starter if the template has starter_can_delete enabled and '
+        'no workflow task is completed yet'
+    )
     GuestWorkflowPermission = (
         'Guest user with access to this workflow'
     )

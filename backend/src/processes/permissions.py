@@ -1,7 +1,5 @@
 import re
-
-
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from rest_framework.permissions import BasePermission
 
 from src.accounts.enums import UserType
@@ -9,11 +7,16 @@ from src.processes.enums import (
     OwnerRole,
     OwnerType,
     PresetType,
+    TaskStatus,
 )
 from src.processes.messages.template import (
     MSG_PT_0023,
     MSG_PT_0069,
     MSG_PT_0070,
+)
+from src.processes.messages.workflow import (
+    MSG_PW_0092,
+    MSG_PW_0093,
 )
 from src.processes.models.templates.preset import TemplatePreset
 from src.processes.models.templates.template import Template
@@ -27,6 +30,7 @@ from src.processes.models.workflows.workflow import Workflow
 from src.processes.queries import (
     WorkflowPermissionQuery,
 )
+from src.accounts.permissions import UserIsAdminOrAccountOwner
 
 
 class TemplateAdminOwnerPermission(BasePermission):
@@ -192,6 +196,8 @@ class WorkflowOwnerPermission(BasePermission):
     Non-admin workflow owners have viewer-level access only.
     """
 
+    message = MSG_PW_0093
+
     def has_permission(self, request, view):
         try:
             workflow_id = int(view.kwargs.get('pk'))
@@ -215,6 +221,79 @@ class WorkflowOwnerPermission(BasePermission):
             )
             .exists()
         )
+
+
+class WorkflowStarterDeletePermission(BasePermission):
+
+    """
+    Allow the workflow starter to delete the workflow when the template
+    allows it and no workflow task has been completed yet.
+    """
+
+    message = MSG_PW_0092
+
+    def has_permission(self, request, view):
+        try:
+            workflow_id = int(view.kwargs.get('pk'))
+        except (ValueError, TypeError):
+            return False
+
+        return (
+            Workflow.objects
+            .filter(
+                pk=workflow_id,
+                account_id=request.user.account_id,
+                workflow_starter_id=request.user.id,
+                starter_can_delete=True,
+            )
+            .exclude(
+                Exists(
+                    Task.objects.filter(
+                        workflow_id=OuterRef('pk'),
+                        status=TaskStatus.COMPLETED,
+                    ),
+                ),
+            )
+            .exists()
+        )
+
+
+class WorkflowDeletePermission(BasePermission):
+
+    """
+    Allow admin workflow owners, or the workflow starter
+    if the template allows it and no task has been completed yet.
+    """
+
+    def has_permission(self, request, view):
+        is_admin = UserIsAdminOrAccountOwner().has_permission(request, view)
+        if (
+            is_admin
+            and WorkflowOwnerPermission().has_permission(request, view)
+        ):
+            return True
+        if WorkflowStarterDeletePermission().has_permission(request, view):
+            return True
+
+        if is_admin:
+            self.message = WorkflowOwnerPermission.message
+        elif self._is_workflow_starter(request, view):
+            self.message = WorkflowStarterDeletePermission.message
+        else:
+            self.message = UserIsAdminOrAccountOwner.message
+        return False
+
+    @staticmethod
+    def _is_workflow_starter(request, view) -> bool:
+        try:
+            workflow_id = int(view.kwargs.get('pk'))
+        except (ValueError, TypeError):
+            return False
+        return Workflow.objects.filter(
+            pk=workflow_id,
+            account_id=request.user.account_id,
+            workflow_starter_id=request.user.id,
+        ).exists()
 
 
 class WorkflowMemberPermission(BasePermission):

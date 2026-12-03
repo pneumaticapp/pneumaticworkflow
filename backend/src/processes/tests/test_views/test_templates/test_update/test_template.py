@@ -105,6 +105,7 @@ class TestUpdateTemplate:
             'finalizable': True,
             'reminder_notification': True,
             'completion_notification': True,
+            'starter_can_delete': True,
             'name': 'Name changed',
             'wf_name_template': 'New wf name',
             'owners': [
@@ -169,6 +170,7 @@ class TestUpdateTemplate:
         assert response_data['finalizable'] is True
         assert response_data['reminder_notification'] is True
         assert response_data['completion_notification'] is True
+        assert response_data['starter_can_delete'] is True
         assert response_data['updated_by'] == user.id
         assert response_data.get('date_updated')
 
@@ -189,6 +191,7 @@ class TestUpdateTemplate:
         assert template.finalizable is True
         assert template.reminder_notification is True
         assert template.completion_notification is True
+        assert template.starter_can_delete is True
         assert template.updated_by is not None
         assert template.date_updated.strftime('%Y-%m-%dT%H:%M:%S.%fZ')
         template_update_mock.assert_called_once_with(
