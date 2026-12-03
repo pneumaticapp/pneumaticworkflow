@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+.state/
+.dev-state/
+.cursor/mcp.json
+.omc/
+*.log

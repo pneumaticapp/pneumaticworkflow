@@ -11,8 +11,8 @@ from src.processes.enums import (
     TaskStatus,
 )
 from src.processes.messages.workflow import (
-    MSG_PW_0092,
-    MSG_PW_0093,
+    MSG_PW_0094,
+    MSG_PW_0095,
 )
 from src.processes.models.templates.owner import TemplateOwner
 from src.processes.services.exceptions import (
@@ -381,7 +381,7 @@ def test_destroy__not_template_owner__permission_denied(api_client, mocker):
 
     # assert
     assert response.status_code == 403
-    assert response.data['detail'] == MSG_PW_0093
+    assert response.data['detail'] == MSG_PW_0095
     terminate_mock.assert_not_called()
 
 
@@ -444,7 +444,7 @@ def test_destroy__starter_can_delete_disabled__permission_denied(
 
     # assert
     assert response.status_code == 403
-    assert response.data['detail'] == MSG_PW_0092
+    assert response.data['detail'] == MSG_PW_0094
     terminate_mock.assert_not_called()
 
 
@@ -482,7 +482,7 @@ def test_destroy__starter_can_delete_completed_task__permission_denied(
 
     # assert
     assert response.status_code == 403
-    assert response.data['detail'] == MSG_PW_0092
+    assert response.data['detail'] == MSG_PW_0094
     terminate_mock.assert_not_called()
 
 

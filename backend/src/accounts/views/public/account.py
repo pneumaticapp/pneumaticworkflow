@@ -42,7 +42,7 @@ class PublicAccountViewSet(
         description=with_access_text(
             'Returns one account object for the public/embedded template '
             'token. Locale settings come from the account owner. Use '
-            'X-Public-Authorization: Token <public_or_embed_token>.',
+            '`X-Public-Authorization: Token <public_or_embed_token>`.',
             ACCESS_PUBLIC_TEMPLATE,
         ),
         auth=[{'publicTemplateAuth': []}],

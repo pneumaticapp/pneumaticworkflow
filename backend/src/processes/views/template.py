@@ -47,6 +47,7 @@ from src.openapi.permission_docs import (
 )
 from src.openapi.responses import (
     EMPTY,
+    FIELD_VALUE_ERROR,
     FORBIDDEN,
     NOT_FOUND,
     TOO_MANY_REQUESTS,
@@ -64,10 +65,9 @@ from src.openapi.parameters import (
     TEMPLATE_TITLES_BY_WORKFLOWS_PARAMS,
 )
 from src.openapi.examples import (
-    TEMPLATE_CREATE_EXAMPLE,
-    TEMPLATE_DRAFT_EXAMPLE,
-    TEMPLATE_PREVIEW_EXAMPLE,
-    WORKFLOW_RUN_EXAMPLE,
+    TEMPLATE_CREATE_EXAMPLES,
+    TEMPLATE_AI_EXAMPLES,
+    TEMPLATE_RUN_EXAMPLES,
 )
 from src.processes.filters import (
     FieldSetFilter,
@@ -407,7 +407,7 @@ class TemplateViewSet(
         summary='Create template',
         description=ACCESS_ADMIN,
         request=template_contract(),
-        examples=[TEMPLATE_CREATE_EXAMPLE, TEMPLATE_DRAFT_EXAMPLE],
+        examples=TEMPLATE_CREATE_EXAMPLES,
         responses={
             200: template_contract(),
             400: VALIDATION_ERROR,
@@ -458,7 +458,7 @@ class TemplateViewSet(
         summary='Update template',
         description=ACCESS_TEMPLATE_OWNER,
         request=template_contract(),
-        examples=[TEMPLATE_CREATE_EXAMPLE, TEMPLATE_DRAFT_EXAMPLE],
+        examples=TEMPLATE_CREATE_EXAMPLES,
         responses={
             200: template_contract(),
             400: VALIDATION_ERROR,
@@ -685,12 +685,25 @@ class TemplateViewSet(
     @extend_schema(
         tags=['Templates'],
         summary='Run workflow from template',
-        description=ACCESS_TEMPLATE_ACCESS,
+        description=with_access_text(
+            'Starts a workflow from the template. Build `kickoff` '
+            'keyed by field `api_name`. Read kickoff metadata from '
+            '`GET /templates?is_active=true&search=<template name>` '
+            '(matching item `kickoff.fields[]`: `api_name`, `type`, '
+            '`is_required`, `selections` as value strings, `dataset`). '
+            'Template owners can also use GET /templates/{id}, where '
+            '`selections` is a list of objects with a `value` key. '
+            'Upload files first and use the returned `public_url` in '
+            'Markdown links. On HTTP 400, read `details.api_name`. '
+            'Request examples below show value formats for kickoff '
+            'field types.',
+            ACCESS_TEMPLATE_ACCESS,
+        ),
         request=WorkflowCreateSerializer,
-        examples=[WORKFLOW_RUN_EXAMPLE],
+        examples=TEMPLATE_RUN_EXAMPLES,
         responses={
             200: WorkflowDetailsSerializer,
-            400: VALIDATION_ERROR,
+            400: FIELD_VALUE_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
             404: NOT_FOUND,
@@ -933,7 +946,7 @@ class TemplateViewSet(
             'dates or public URLs. Save it with POST /templates.'
         ),
         request=TemplateAiSerializer,
-        examples=[TEMPLATE_PREVIEW_EXAMPLE],
+        examples=TEMPLATE_AI_EXAMPLES,
         responses={
             200: TemplatePreviewSerializer,
             400: VALIDATION_ERROR,

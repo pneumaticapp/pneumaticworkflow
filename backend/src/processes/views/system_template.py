@@ -33,7 +33,7 @@ from src.openapi.responses import (
     UNAUTHORIZED,
     VALIDATION_ERROR,
 )
-from src.openapi.examples import TEMPLATE_PREVIEW_EXAMPLE
+from src.openapi.examples import TEMPLATE_AI_EXAMPLES
 from src.openapi.helpers import unpaginated_schema
 from src.openapi.template_serializers import TemplatePreviewSerializer
 from src.openapi.template_services_serializers import (
@@ -113,7 +113,7 @@ class SystemTemplateViewSet(
             'dates or public URLs. Save it with POST /templates.'
         ),
         request=None,
-        examples=[TEMPLATE_PREVIEW_EXAMPLE],
+        examples=TEMPLATE_AI_EXAMPLES,
         responses={
             200: TemplatePreviewSerializer,
             401: UNAUTHORIZED,
