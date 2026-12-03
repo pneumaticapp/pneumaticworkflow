@@ -39,6 +39,14 @@ gen_password() {
     openssl rand -base64 "${1:-32}" | tr -d "=+/" | cut -c1-"${2:-25}"
 }
 
+quote_dotenv_value() {
+    local value="$1"
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    value=${value//\$/\$\$}
+    printf '"%s"' "$value"
+}
+
 set_env_var() {
     local name="$1" value="$2" escaped
     if grep -qE "^#?\s*${name}=" "$ENV_FILE"; then
@@ -47,7 +55,7 @@ set_env_var() {
         sed -i "s|^#\?\s*${name}=.*|${name}=${escaped}|" "$ENV_FILE"
     else
         [ -z "$(tail -c1 "$ENV_FILE")" ] || echo "" >> "$ENV_FILE"
-        echo "${name}=${value}" >> "$ENV_FILE"
+        printf '%s=%s\n' "$name" "$value" >> "$ENV_FILE"
     fi
 }
 
@@ -414,13 +422,18 @@ elif [ -z "$_logs_enable" ]; then
         done
 
         if [ "$_logs_backend" = otlp ]; then
-            prompt_value _logs_otlp_endpoint "Enter the OTLP/HTTP receiver URL: "
+            _logs_otlp_url_pattern='^https?://([[:alnum:]_.-]+|\[[[:xdigit:]:.]+\])(:[0-9]{1,5})?([/?][^#[:space:]]*)?$'
+            while true; do
+                prompt_value _logs_otlp_endpoint "Enter the OTLP/HTTP receiver URL: "
+                [[ "$_logs_otlp_endpoint" =~ $_logs_otlp_url_pattern ]] && break
+                print_error "Enter a valid http:// or https:// receiver URL with a host."
+            done
             prompt_value _logs_otlp_auth "Enter the authorization header value, e.g. \"Bearer <token>\". Leave empty if the receiver has no authentication (Loki of logging/grafana): "
             _logs_updates+=(
                 "LOGS_ENABLE=yes"
                 "LOGS_BACKEND=otlp"
-                "LOGS_OTLP_EXPORT_ENDPOINT=$_logs_otlp_endpoint"
-                "LOGS_OTLP_EXPORT_AUTH=$_logs_otlp_auth"
+                "LOGS_OTLP_EXPORT_ENDPOINT=$(quote_dotenv_value "$_logs_otlp_endpoint")"
+                "LOGS_OTLP_EXPORT_AUTH=$(quote_dotenv_value "$_logs_otlp_auth")"
             )
 
             print_warning "Logging: OTLP mode. Only the OpenTelemetry collector runs on this machine."
@@ -468,10 +481,10 @@ elif [ -z "$_logs_enable" ]; then
             _logs_updates+=(
                 "LOGS_ENABLE=yes"
                 "LOGS_BACKEND=elasticsearch"
-                "LOGS_ELASTICSEARCH_URL=$_logs_es_url"
-                "LOGS_ELASTICSEARCH_API_KEY=$_logs_es_api_key"
-                "LOGS_ELASTICSEARCH_USER=$_logs_es_user"
-                "LOGS_ELASTICSEARCH_PASSWORD=$_logs_es_password"
+                "LOGS_ELASTICSEARCH_URL=$(quote_dotenv_value "$_logs_es_url")"
+                "LOGS_ELASTICSEARCH_API_KEY=$(quote_dotenv_value "$_logs_es_api_key")"
+                "LOGS_ELASTICSEARCH_USER=$(quote_dotenv_value "$_logs_es_user")"
+                "LOGS_ELASTICSEARCH_PASSWORD=$(quote_dotenv_value "$_logs_es_password")"
             )
 
             print_info "Logging: Elasticsearch mode. Only the OpenTelemetry collector runs on this machine."
