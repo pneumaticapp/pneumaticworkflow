@@ -59,7 +59,9 @@ class TestPublicGroupsViewSet:
             'https://example.com/photo.png'
         )
         assert response.data[0]['type'] == UserGroupType.REGULAR
-        assert 'users' not in response.data[0]
+        assert set(response.data[0].keys()) == {
+            'id', 'name', 'photo', 'type',
+        }
 
     def test_list__embed_token__ok(self, api_client, mocker):
 
@@ -412,12 +414,7 @@ class TestPublicGroupsViewSet:
     ):
 
         # arrange
-        mocker.patch(
-            'src.authentication.services.public_auth.'
-            'PublicAuthService.get_token',
-            return_value=None,
-        )
-        mocker.patch(
+        get_template_mock = mocker.patch(
             'src.authentication.services.public_auth.'
             'PublicAuthService.get_template',
             return_value=None,
@@ -431,3 +428,99 @@ class TestPublicGroupsViewSet:
 
         # assert
         assert response.status_code == 401
+        get_template_mock.assert_not_called()
+
+    def test_list__not_public_template__unauthorized(
+        self, api_client, mocker,
+    ):
+
+        # arrange
+        account = create_test_account()
+        owner = create_test_owner(account=account)
+        template = create_test_template(
+            user=owner,
+            is_public=False,
+        )
+        auth_header_value = f'Token {template.public_id}'
+        token = PublicToken(template.public_id)
+        mocker.patch(
+            'src.authentication.services.public_auth.'
+            'PublicAuthService.get_token',
+            return_value=token,
+        )
+        mocker.patch(
+            'src.authentication.services.public_auth.'
+            'PublicAuthService.get_template',
+            return_value=None,
+        )
+
+        # act
+        response = api_client.get(
+            '/accounts/public/groups',
+            **{'X-Public-Authorization': auth_header_value},
+        )
+
+        # assert
+        assert response.status_code == 401
+
+    def test_list__user_token__unauthorized(
+        self, api_client,
+    ):
+
+        # arrange
+        account = create_test_account()
+        owner = create_test_owner(account=account)
+        create_test_group(account=account, name='Sales')
+        create_test_template(
+            user=owner,
+            is_public=True,
+        )
+        api_client.token_authenticate(user=owner)
+
+        # act
+        response = api_client.get(
+            '/accounts/public/groups',
+        )
+
+        # assert
+        assert response.status_code in (401, 403)
+
+    def test_list__default_ordering__ok(
+        self, api_client, mocker,
+    ):
+
+        # arrange
+        account = create_test_account()
+        owner = create_test_owner(account=account)
+        create_test_group(account=account, name='Zebra')
+        create_test_group(account=account, name='Alpha')
+        create_test_group(account=account, name='Mango')
+        template = create_test_template(
+            user=owner,
+            is_public=True,
+        )
+        auth_header_value = f'Token {template.public_id}'
+        token = PublicToken(template.public_id)
+        mocker.patch(
+            'src.authentication.services.public_auth.'
+            'PublicAuthService.get_token',
+            return_value=token,
+        )
+        mocker.patch(
+            'src.authentication.services.public_auth.'
+            'PublicAuthService.get_template',
+            return_value=template,
+        )
+
+        # act
+        response = api_client.get(
+            '/accounts/public/groups',
+            **{'X-Public-Authorization': auth_header_value},
+        )
+
+        # assert
+        assert response.status_code == 200
+        assert len(response.data) == 3
+        assert response.data[0]['name'] == 'Alpha'
+        assert response.data[1]['name'] == 'Mango'
+        assert response.data[2]['name'] == 'Zebra'
