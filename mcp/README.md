@@ -47,7 +47,7 @@ For a standalone process, create `.env` in `mcp/` from the example in [Standalon
 | `PORT`                                | —                                          | `3000`                                                                                                                                                      | HTTP listen port, integer from `1` to `65535`. Ignored in stdio mode.                                                                                                                                                                                                                                                                       |
 | `PUBLIC_URL`                          | `MCP_PUBLIC_URL`, otherwise `FRONTEND_URL` | Process: `http://localhost:<PORT>`; Compose: `http://localhost` if both root settings are unset                                                             | Connector origin for OAuth metadata, consent and upload links, e.g. `https://mcp.example.com`. No path, query, fragment or credentials; HTTPS required except for `localhost`, `127.0.0.1`, `[::1]`. Do not append `/mcp`. A separate origin needs its own DNS, TLS and proxy routing. Ignored in stdio mode.                               |
 | `TOKEN_SECRET`                        | `MCP_SECRET`                               | Unset                                                                                                                                                       | Required for HTTP; at least 32 characters. Generate once with `openssl rand -hex 32`. `start.sh` generates a separate 64-character hex secret if missing and the connector is enabled; direct Compose startup requires an explicit value. Keep across restarts; rotation invalidates OAuth tokens and registrations. Ignored in stdio mode. |
-| `OAUTH_REPLAY_FILE`                   | Compose: `/state/replay.json`              | Unset                                                                                                                                                       | Required for HTTP: existing, writable persistent file containing spent OAuth identifiers and revocations. Local example: `./.state/replay.json`. Compose mounts the host directory `mcp/.state` at `/state`; preserve it on upgrades. Ignored in stdio mode.                                                                                |
+| `OAUTH_REPLAY_FILE`                   | Compose: `/state/replay.json`              | Unset                                                                                                                                                       | Required for HTTP: existing, writable persistent file containing spent OAuth identifiers and revocations. Local development example: `./.dev-state/replay.json`. Compose mounts the host directory `mcp/.state` at `/state`; preserve it on upgrades. Ignored in stdio mode.                                                                |
 | `OAUTH_REPLAY_CREATE_ON_EMPTY_VOLUME` | Compose: `true`                            | Unset: creation disabled                                                                                                                                    | Docker entrypoint setting, not read by Node.js. Exactly `true` creates the replay file only if its directory exists and is empty, initializing a fresh volume without silently replacing lost state.                                                                                                                                        |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS`        | `MCP_OAUTH_ALLOWED_REDIRECT_HOSTS`         | `claude.ai,claude.com,www.cursor.com,localhost,127.0.0.1,[::1]`                                                                                             | Comma-separated OAuth callback hostnames without schemes, paths or ports. Set the full list when adding a client; `*` permits any host. Ignored in stdio mode.                                                                                                                                                                              |
 | `RATE_LIMIT_PER_MINUTE`               | `MCP_RATE_LIMIT_PER_MINUTE`                | `120`                                                                                                                                                       | Non-negative integer, MCP requests per API key per minute; `0` disables this limit. Consent failures have a separate fixed limit of 10 per client IP per minute. Ignored in stdio mode.                                                                                                                                                     |
@@ -196,8 +196,8 @@ Use Node.js **22.12+** (Node 24 is used by the Docker image) and npm. Run from t
 cd mcp
 npm ci
 openssl rand -hex 32
-mkdir -p .state
-touch .state/replay.json
+mkdir -p .dev-state
+touch .dev-state/replay.json
 ```
 
 Create `mcp/.env`, pasting the generated secret as `TOKEN_SECRET`:
@@ -211,12 +211,12 @@ MCP_TRANSPORT=http
 HOST=127.0.0.1
 PUBLIC_URL=http://localhost:3000
 TOKEN_SECRET=<output of openssl rand -hex 32>
-OAUTH_REPLAY_FILE=./.state/replay.json
+OAUTH_REPLAY_FILE=./.dev-state/replay.json
 OAUTH_ALLOWED_REDIRECT_HOSTS=claude.ai,claude.com,www.cursor.com,localhost,127.0.0.1,[::1]
 TRUST_PROXY=loopback,uniquelocal
 ```
 
-The example targets a local Pneumatic stack: API at `http://localhost:8001`, web app at `http://localhost`, files at `http://localhost/files`, connector at `http://localhost:3000`. Change these addresses for another installation. Keep the existing replay file on subsequent starts.
+The example targets a local Pneumatic stack: API at `http://localhost:8001`, web app at `http://localhost`, files at `http://localhost/files`, connector at `http://localhost:3000`. Change these addresses for another installation. Keep the existing replay file on subsequent starts. If your standalone setup previously used `.state/replay.json`, stop it and move its ledger to `.dev-state/replay.json` before changing the env setting. Leave any Compose ledger in `.state` untouched.
 
 Start with file watching and explicit env loading:
 
