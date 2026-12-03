@@ -7,6 +7,7 @@ from src.processes.enums import (
     FieldRuleOperator,
     FieldRuleType,
     FieldSetRuleOperator,
+    FieldSetRuleType,
     FieldType,
     OwnerRole,
     OwnerType,
@@ -21,6 +22,7 @@ from src.processes.models.workflows.fields import (
 )
 from src.processes.models.workflows.fieldset import (
     FieldSet,
+    FieldSetRule,
     FieldSetRuleGroupAnd,
     FieldSetRuleGroupOr,
     FieldSetRuleSet,
@@ -1569,3 +1571,66 @@ def test_complete__required_field_before_sum_rule__validation_error(
     assert response.data['code'] == ErrorCode.VALIDATION_ERROR
     assert response.data['message'] == MSG_PW_0023
     assert response.data['details']['api_name'] == 'recipient'
+
+
+def test_complete__legacy_fieldset_rule_validated__validation_error(
+    api_client,
+):
+
+    """
+
+    BUG-OF regression: fieldsets with only deprecated FieldSetRule
+    (no FieldSetRuleSet) must still be validated on task completion.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        task=task,
+        name='Budget',
+    )
+    field_1 = TaskField.objects.create(
+        name='Part 1',
+        api_name='part-1',
+        type=FieldType.NUMBER,
+        value='30',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    field_2 = TaskField.objects.create(
+        name='Part 2',
+        api_name='part-2',
+        type=FieldType.NUMBER,
+        value='20',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    rule = FieldSetRule.objects.create(
+        account=account,
+        fieldset=fieldset,
+        type=FieldSetRuleType.SUM_EQUAL,
+        value='100',
+    )
+    field_1.rules.add(rule)
+    field_2.rules.add(rule)
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert — sum error from legacy FieldSetRule
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR

@@ -3,6 +3,7 @@ from typing import Any, Dict, Iterable, Optional
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from src.analysis.actions import (
@@ -294,7 +295,8 @@ class WorkflowService(
         if kickoff is None:
             return
         fieldsets = kickoff.fieldsets.filter(
-            rulesets__isnull=False,
+            Q(rulesets__isnull=False)
+            | Q(rules__isnull=False),
         ).distinct()
         for fieldset in fieldsets:
             service = FieldSetService(

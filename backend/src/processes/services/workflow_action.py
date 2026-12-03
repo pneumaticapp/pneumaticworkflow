@@ -1327,7 +1327,9 @@ class WorkflowActionService:
 
             task_fieldsets = FieldSet.objects.filter(
                 task=task,
-                rulesets__isnull=False,
+            ).filter(
+                Q(rulesets__isnull=False)
+                | Q(rules__isnull=False),
             ).distinct()
             for fieldset in task_fieldsets:
                 service = FieldSetService(
