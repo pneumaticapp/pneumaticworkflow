@@ -91,6 +91,7 @@ const createMockTemplateResponse = (overrides: Partial<ITemplateResponse> = {}):
   wfNameTemplate: null,
   completionNotification: false,
   reminderNotification: false,
+  starterCanDelete: false,
   ...overrides,
 });
 
@@ -157,6 +158,7 @@ const createMockTemplate = (overrides: Partial<ITemplateClient> = {}): ITemplate
   performersCount: 1,
   completionNotification: false,
   reminderNotification: false,
+  starterCanDelete: false,
   ...overrides,
 });
 
@@ -368,6 +370,32 @@ describe('template utilities', () => {
       const result = getNormalizedTemplate(templateResponse, true, mockUsers, ESubscriptionPlan.Premium);
 
       expect(result.tasks[0].fields).toEqual([]);
+    });
+
+    describe('starterCanDelete normalization', () => {
+      it('preserves true when response contains starterCanDelete=true', () => {
+        const templateResponse = createMockTemplateResponse({ starterCanDelete: true });
+
+        const result = getNormalizedTemplate(templateResponse, true, mockUsers, ESubscriptionPlan.Premium);
+
+        expect(result.starterCanDelete).toBe(true);
+      });
+
+      it('preserves false when response contains starterCanDelete=false', () => {
+        const templateResponse = createMockTemplateResponse({ starterCanDelete: false });
+
+        const result = getNormalizedTemplate(templateResponse, true, mockUsers, ESubscriptionPlan.Premium);
+
+        expect(result.starterCanDelete).toBe(false);
+      });
+
+      it('defaults to false when starterCanDelete is undefined', () => {
+        const templateResponse = createMockTemplateResponse({ starterCanDelete: undefined });
+
+        const result = getNormalizedTemplate(templateResponse, true, mockUsers, ESubscriptionPlan.Premium);
+
+        expect(result.starterCanDelete).toBe(false);
+      });
     });
   });
 

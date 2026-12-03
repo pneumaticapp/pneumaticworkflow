@@ -76,6 +76,7 @@ export const getNormalizedTemplate = (
 
   return {
     ...template,
+    starterCanDelete: Boolean(template.starterCanDelete),
     tasksCount: normalizedTasks.length,
     performersCount,
     kickoff: normalizedKickoff,
