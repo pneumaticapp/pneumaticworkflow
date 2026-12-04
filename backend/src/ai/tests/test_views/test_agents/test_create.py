@@ -8,6 +8,7 @@ from src.ai.tests.fixtures import (
 )
 from src.authentication.enums import AuthTokenType
 from src.authentication.services.guest_auth import GuestJWTAuthService
+from src.accounts.messages import MSG_A_0058
 from src.processes.models.workflows.task import TaskPerformer
 from src.processes.tests.fixtures import (
     create_test_account,
@@ -280,9 +281,6 @@ def test_create__not_admin__permission_denied(api_client):
         'model': 'openai/gpt-4o',
         'system_prompt': 'You are helpful.',
     }
-    message = (
-        'You do not have permission to perform this action.'
-    )
     api_client.token_authenticate(user=user)
 
     # act
@@ -293,7 +291,7 @@ def test_create__not_admin__permission_denied(api_client):
 
     # assert
     assert response.status_code == 403
-    assert response.data['detail'] == message
+    assert response.data['detail'] == MSG_A_0058
 
 
 def test_create__guest__permission_denied(api_client):

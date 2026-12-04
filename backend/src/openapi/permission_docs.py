@@ -251,6 +251,12 @@ ACCESS_WORKFLOW_OWNER = access_description(
     'WorkflowOwnerPermission',
     'UsersOverlimitedPermission',
 )
+ACCESS_WORKFLOW_DELETE = access_description(
+    'UserIsAuthenticated',
+    *GATES,
+    'WorkflowDeletePermission',
+    'UsersOverlimitedPermission',
+)
 ACCESS_WORKFLOW_MEMBER = access_description(
     'UserIsAuthenticated',
     *GATES,

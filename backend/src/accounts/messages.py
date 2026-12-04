@@ -116,3 +116,7 @@ MSG_A_0057 = _(
     'Permission denied. '
     'Only an administrator can change group membership.',
 )
+MSG_A_0058 = _(
+    'Permission denied. '
+    'Only admins and the account owner can perform this action.',
+)
