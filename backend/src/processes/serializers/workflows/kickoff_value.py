@@ -6,7 +6,6 @@ from rest_framework import serializers
 from src.generics.serializers import CustomValidationErrorMixin
 from src.processes.models.templates.fieldset import FieldsetTemplate
 from src.processes.models.templates.kickoff import Kickoff
-from src.processes.models.workflows.fieldset import FieldSet
 from src.processes.models.workflows.fields import TaskField
 from src.processes.models.workflows.kickoff import KickoffValue
 from src.processes.models.workflows.workflow import Workflow
@@ -87,7 +86,11 @@ class KickoffValueSerializer(
         fieldset_templates = (
             FieldsetTemplate.objects
             .filter(kickoff=kickoff)
-            .prefetch_related('rules', 'fields')
+            .prefetch_related(
+                'rulesets__groups_or__groups_and',
+                'rulesets__fields',
+                'fields__rulesets__groups_or__groups_and',
+            )
             .order_by('order')
         )
         try:
@@ -99,18 +102,24 @@ class KickoffValueSerializer(
                     workflow=workflow,
                     kickoff=instance,
                     fields_data=fields_data,
+                    skip_validation=True,
                 )
-                try:
-                    service.validate_rules()
-                except FieldsetServiceException as ex:
-                    self.raise_validation_error(message=ex.message)
-            for field_template in kickoff.fields.filter(fieldset__isnull=True):
+            field_templates = (
+                kickoff.fields
+                .filter(fieldset__isnull=True)
+                .prefetch_related(
+                    'rulesets__groups_or__groups_and',
+                )
+            )
+            for field_template in field_templates:
                 service = TaskFieldService(user=self.context['user'])
                 service.create(
                     instance_template=field_template,
                     workflow_id=workflow.id,
                     kickoff_id=instance.id,
-                    value=fields_data.get(field_template.api_name),
+                    value=fields_data.get(
+                        field_template.api_name,
+                    ),
                 )
         except TaskFieldException as ex:
             self.raise_validation_error(
@@ -139,10 +148,7 @@ class KickoffValueSerializer(
                         api_name__in=fields_values,
                     )
                 )
-                fieldsets_ids = set()
                 for field in fields:
-                    if field.fieldset_id:
-                        fieldsets_ids.add(field.fieldset_id)
                     service = TaskFieldService(
                         user=self.context['user'],
                         instance=field,
@@ -157,15 +163,4 @@ class KickoffValueSerializer(
                             message=ex.message,
                             api_name=field.api_name,
                         )
-                if fieldsets_ids:
-                    fieldsets = FieldSet.objects.filter(id__in=fieldsets_ids)
-                    try:
-                        for fieldset in fieldsets:
-                            service = FieldSetService(
-                                user=self.context['user'],
-                                instance=fieldset,
-                            )
-                            service.validate_rules()
-                    except FieldsetServiceException as ex:
-                        self.raise_validation_error(message=ex.message)
         return instance

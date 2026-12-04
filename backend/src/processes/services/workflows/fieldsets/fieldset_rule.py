@@ -1,8 +1,8 @@
-from decimal import Decimal
+from decimal import Decimal, DecimalException
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from src.processes.messages.fieldset import MSG_FS_0002
+from src.processes.messages.fieldset import MSG_FS_0002, MSG_FS_0003
 from src.processes.models.workflows.fieldset import FieldSetRule
 from src.processes.services.base import BaseModelService
 from src.processes.services.exceptions import FieldsetServiceException
@@ -20,11 +20,22 @@ class FieldSetRuleService(BaseModelService):
         total = Decimal(0)
         values_exists = False
         for field in self.instance.fields.all():
+            if field.is_hidden:
+                continue
             if field.value in self.NULL_VALUES:
                 if field.is_required:
                     values_exists = True
             else:
-                total += Decimal(field.value)
+                try:
+                    total += Decimal(field.value)
+                except (
+                    ValueError,
+                    TypeError,
+                    DecimalException,
+                ):
+                    raise FieldsetServiceException(
+                        MSG_FS_0003,
+                    ) from None
                 values_exists = True
         if values_exists and total != Decimal(self.instance.value):
             raise FieldsetServiceException(

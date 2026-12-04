@@ -3,7 +3,9 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from typing import OrderedDict
 
-from src.processes.enums import TaskStatus, WorkflowStatus
+from src.processes.enums import FieldType, TaskStatus, WorkflowStatus
+from src.processes.models.workflows.fields import TaskField
+from src.processes.models.workflows.fieldset import FieldSet
 from src.processes.models.workflows.workflow import Workflow
 from src.processes.tests.fixtures import (
     create_task_completed_webhook,
@@ -772,6 +774,196 @@ def test_send_workflow_completed_webhook__ok(api_client, mocker):
         },
     }
     send_workflow_completed_webhook_mock.assert_called_once_with(
+        user_id=user.id,
+        account_id=user.account_id,
+        payload=payload,
+    )
+
+
+def test_send_task_completed_webhook__with_fieldsets__ok(
+    api_client,
+    mocker,
+):
+
+    """
+
+    Webhook payload includes fieldset data with fields, selections
+    and rulesets when the task has a non-empty fieldset.
+
+    """
+
+    # arrange
+    user = create_test_owner()
+    workflow = create_test_workflow(user=user, tasks_count=1)
+    template = workflow.template
+    task = workflow.tasks.get(number=1)
+    fieldset = FieldSet.objects.create(
+        account=user.account,
+        workflow=workflow,
+        task=task,
+        name='Fieldset 1',
+        order=1,
+    )
+    field = TaskField.objects.create(
+        account=user.account,
+        workflow=workflow,
+        task=task,
+        fieldset=fieldset,
+        name='Text field',
+        type=FieldType.STRING,
+        value='some value',
+        order=1,
+    )
+    create_task_completed_webhook(user)
+    api_client.token_authenticate(user)
+    complete_task_webhook_mock = mocker.patch(
+        'src.processes.tasks.webhooks.'
+        'send_task_completed_webhook.delay',
+    )
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+    )
+
+    # assert
+    assert response.status_code == 200
+    task.refresh_from_db()
+    workflow.refresh_from_db()
+    fieldset.refresh_from_db()
+    field.refresh_from_db()
+    task_performer = task.taskperformer_set.get(user=user)
+
+    field_data = OrderedDict([
+        ('id', field.id),
+        ('order', field.order),
+        ('type', FieldType.STRING),
+        ('is_required', field.is_required),
+        ('is_hidden', field.is_hidden),
+        ('description', field.description),
+        ('api_name', field.api_name),
+        ('name', 'Text field'),
+        ('value', 'some value'),
+        ('markdown_value', field.markdown_value),
+        ('clear_value', field.clear_value),
+        ('user_id', field.user_id),
+        ('group_id', field.group_id),
+        ('selections', []),
+        ('rulesets', []),
+    ])
+    performer_data = OrderedDict([
+        ('is_completed', True),
+        (
+            'date_completed_tsp',
+            task_performer.date_completed.timestamp(),
+        ),
+        ('type', 'user'),
+        ('source_id', user.id),
+    ])
+
+    payload = {
+        'task': {
+            'id': task.id,
+            'name': 'Task №1',
+            'api_name': task.api_name,
+            'description': None,
+            'contains_comments': False,
+            'require_completion_by_all': False,
+            'output': [field_data],
+            'fieldsets': [
+                OrderedDict([
+                    ('id', fieldset.id),
+                    ('api_name', fieldset.api_name),
+                    ('name', fieldset.name),
+                    ('title', fieldset.title),
+                    ('description', fieldset.description),
+                    ('order', fieldset.order),
+                    (
+                        'label_position',
+                        fieldset.label_position,
+                    ),
+                    ('layout', fieldset.layout),
+                    ('fields', [field_data]),
+                    ('rulesets', []),
+                ]),
+            ],
+            'delay': None,
+            'date_started_tsp': (
+                task.date_started.timestamp()
+            ),
+            'date_completed_tsp': (
+                task.date_completed.timestamp()
+            ),
+            'due_date_tsp': None,
+            'is_completed': True,
+            'performers': [performer_data],
+            'is_urgent': False,
+            'is_read_only_viewer': False,
+            'checklists_marked': 0,
+            'checklists_total': 0,
+            'checklists': [],
+            'sub_workflows': [],
+            'status': 'completed',
+            'revert_tasks': [],
+            'workflow': {
+                'id': workflow.id,
+                'name': 'Test workflow',
+                'due_date_tsp': None,
+                'status': WorkflowStatus.DONE,
+                'description': None,
+                'finalizable': False,
+                'is_external': False,
+                'is_urgent': False,
+                'is_read_only_viewer': False,
+                'date_created_tsp': (
+                    workflow.date_created.timestamp()
+                ),
+                'date_completed_tsp': (
+                    workflow.date_completed.timestamp()
+                ),
+                'workflow_starter': user.id,
+                'ancestor_task_id': None,
+                'is_legacy_template': False,
+                'legacy_template_name': None,
+                'owners': [user.id],
+                'template': OrderedDict([
+                    ('id', template.id),
+                    ('name', 'Test workflow'),
+                    ('is_active', True),
+                    ('wf_name_template', None),
+                ]),
+                'kickoff': {
+                    'id': workflow.kickoff_instance.id,
+                    'output': [],
+                    'fieldsets': [],
+                },
+                'tasks': [
+                    OrderedDict([
+                        ('id', task.id),
+                        ('name', 'Task №1'),
+                        ('api_name', task.api_name),
+                        ('description', None),
+                        ('number', 1),
+                        ('delay', None),
+                        ('due_date_tsp', None),
+                        (
+                            'date_started_tsp',
+                            task.date_started.timestamp(),
+                        ),
+                        (
+                            'date_completed_tsp',
+                            task.date_completed.timestamp(),
+                        ),
+                        ('performers', [performer_data]),
+                        ('checklists_total', 0),
+                        ('checklists_marked', 0),
+                        ('status', 'completed'),
+                    ]),
+                ],
+            },
+        },
+    }
+    complete_task_webhook_mock.assert_called_once_with(
         user_id=user.id,
         account_id=user.account_id,
         payload=payload,
