@@ -3,4 +3,3 @@ dist
 .git
 .env
 .state
-.dev-state
