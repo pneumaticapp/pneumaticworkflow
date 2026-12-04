@@ -118,5 +118,5 @@ MSG_A_0057 = _(
 )
 MSG_A_0058 = _(
     'Permission denied. '
-    'Only admins and the account owner can perform this action.'
+    'Only admins and the account owner can perform this action.',
 )
