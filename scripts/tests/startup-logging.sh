@@ -17,6 +17,8 @@ run_startup() {
     shift
     mkdir "$work/$name"
     cp "$root/start.sh" "$work/$name/"
+    mkdir -p "$work/$name/scripts"
+    cp -r "$root/scripts/includes" "$work/$name/scripts/"
     printf 'MCP_ENABLE=no\n# LOGS_OTLP_EXPORT_AUTH=\n# LOGS_ELASTICSEARCH_PASSWORD=\n' > "$work/$name/.env"
     printf '%s\n' "$@" | PATH="$work/bin:$PATH" bash "$work/$name/start.sh" > "$work/$name/output"
 }
