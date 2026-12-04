@@ -11,6 +11,7 @@ import { TemplateStarters } from '../TemplateStarters';
 import { ActivityIcon, BoxesIcon, EnableIcon, TrashIcon, UnionIcon, WarningIcon } from '../../icons';
 import { IntlMessages } from '../../IntlMessages';
 import { ShowMore } from '../../UI/ShowMore';
+import { Tooltip } from '../../UI/Tooltip';
 import { getLinkToWorkflows } from '../../../utils/routes/getLinkToWorkflows';
 import { getLinkToHighlightsByTemplate } from '../../../utils/routes/getLinkToHighlightsByTemplate';
 import { Button } from '../../UI/Buttons/Button';
@@ -89,6 +90,7 @@ export function TemplateControlls({
     finalizable: isTemplateFinalizable,
     completionNotification: isCompletionNotification,
     reminderNotification: isReminderNotification,
+    starterCanDelete: isStarterCanDelete,
   } = template;
 
   const viewers = owners.filter((o: ITemplateOwner) => o.role === ETemplateOwnerRole.Viewer);
@@ -292,6 +294,29 @@ export function TemplateControlls({
             checkedChildren={null}
             unCheckedChildren={null}
             onChange={(value) => patchTemplate({ changedFields: { reminderNotification: value } })}
+          />
+        </div>
+        <div className={styles['info-control']}>
+          <Tooltip
+            interactive={false}
+            placement="top-start"
+            appendTo="parent"
+            trigger="mouseenter focusin"
+            content={formatMessage({ id: 'templates.first-step-delete-tooltip' })}
+          >
+            <div className={styles['switch-label']}>
+              <IntlMessages id="templates.first-step-delete" />
+            </div>
+          </Tooltip>
+          <Switch
+            className={classnames(
+              'custom-switch custom-switch-primary custom-switch-small ml-auto',
+              styles['info-control_switch'],
+            )}
+            checked={isStarterCanDelete}
+            checkedChildren={null}
+            unCheckedChildren={null}
+            onChange={(value) => patchTemplate({ changedFields: { starterCanDelete: value } })}
           />
         </div>
       </div>

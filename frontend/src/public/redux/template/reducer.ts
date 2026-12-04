@@ -31,6 +31,7 @@ export const initialTemplate: ITemplateStore = {
     starters: [],
     completionNotification: false,
     reminderNotification: false,
+    starterCanDelete: false,
   } as ITemplateClient,
   status: ETemplateStatus.Saved,
   AITemplate: {
