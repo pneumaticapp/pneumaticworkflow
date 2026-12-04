@@ -1,3 +1,4 @@
+import contextlib
 from datetime import datetime
 from typing import Callable, Iterable, List, Optional, Set, Tuple
 
@@ -26,6 +27,7 @@ from src.notifications.tasks import (
 from src.processes.enums import (
     ConditionAction,
     DirectlyStatus,
+    FieldRuleType,
     PerformerType,
     TaskStatus,
     WorkflowStatus,
@@ -606,6 +608,28 @@ class WorkflowActionService:
             force_save=True,
         )
         task_service.set_due_date_from_template()
+        if is_returned:
+            show_rulesets = (
+                self.workflow.field_rulesets
+                .filter(
+                    type=FieldRuleType.SHOW,
+                    field__is_deleted=False,
+                )
+                .with_groups()
+            )
+            wf_service = WorkflowService(
+                user=self.user,
+                auth_type=self.auth_type,
+                is_superuser=self.is_superuser,
+                instance=self.workflow,
+            )
+            with contextlib.suppress(
+                exceptions.FieldRuleCheckServiceException,
+            ):
+                wf_service.apply_field_rulesets(
+                    rulesets=show_rulesets,
+                    task_id=task.id,
+                )
         performers_qst = (
             TaskPerformer.objects
             .by_workflow(self.workflow.id)
@@ -1254,6 +1278,7 @@ class WorkflowActionService:
                     Q(fieldset__task=task) | Q(task=task),
                     api_name__in=fields_values,
                 )
+                .prefetch_related('rulesets')
             )
             for field in fields:
                 service = TaskFieldService(
@@ -1282,18 +1307,6 @@ class WorkflowActionService:
                 rulesets=rulesets,
                 task_id=task.id,
             )
-            task_fieldsets = FieldSet.objects.filter(
-                task=task,
-                rulesets__isnull=False,
-            ).distinct()
-            for fieldset in task_fieldsets:
-                service = FieldSetService(
-                    user=self.user,
-                    instance=fieldset,
-                    is_superuser=self.is_superuser,
-                    auth_type=self.auth_type,
-                )
-                service.validate_rules()
 
             required_empty_field = (
                 TaskField.objects
@@ -1312,6 +1325,24 @@ class WorkflowActionService:
                     field_api_name=required_empty_field.api_name,
                     message=str(messages.MSG_PW_0023),
                 )
+
+            task_fieldsets = FieldSet.objects.filter(
+                task=task,
+            ).filter(
+                Q(rulesets__isnull=False)
+                | Q(rules__isnull=False),
+            ).prefetch_related(
+                'rulesets__groups_or__groups_and',
+                'rulesets__fields',
+            ).distinct()
+            for fieldset in task_fieldsets:
+                service = FieldSetService(
+                    user=self.user,
+                    instance=fieldset,
+                    is_superuser=self.is_superuser,
+                    auth_type=self.auth_type,
+                )
+                service.validate_rules()
 
             AnalyticService.task_completed(
                 user=self.user,

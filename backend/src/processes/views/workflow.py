@@ -1,5 +1,3 @@
-from typing import Optional, List
-
 from drf_spectacular.utils import (
     OpenApiExample,
     OpenApiResponse,
@@ -164,31 +162,6 @@ class WorkflowViewSet(
                 WorkflowPermissionQuery.change_q(user.id),
             ).order_by('-date_created')
         return self.prefetch_queryset(queryset)
-
-    def prefetch_queryset(
-        self,
-        queryset,
-        extra_fields: Optional[List[str]] = None,
-    ):
-        if self.action in (
-            'retrieve',
-            'snooze',
-            'resume',
-            'partial_update',
-        ):
-            extra_fields = [
-                'kickoff__output__selections',
-                'kickoff__output__rulesets__groups_or__groups_and',
-                'kickoff__fieldsets__rulesets__groups_or__groups_and',
-                'kickoff__fieldsets__rulesets__fields',
-                'kickoff__fieldsets__fields__rulesets__groups_or__groups_and',
-            ]
-        else:
-            extra_fields = None
-        return super().prefetch_queryset(
-            queryset=queryset,
-            extra_fields=extra_fields,
-        )
 
     def get_object(self):
 

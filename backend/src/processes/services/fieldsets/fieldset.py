@@ -148,6 +148,9 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
         api_name: Optional[str] = None,
         title: Optional[str] = None,
         description: Optional[str] = None,
+        external_fields_map: Optional[
+            Dict[str, str]
+        ] = None,
     ) -> FieldsetTemplate:
 
         fieldset_data = self.get_new_fieldset_data(
@@ -155,6 +158,7 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
             api_name=api_name,
             title=title,
             description=description,
+            external_fields_map=external_fields_map,
         )
 
         return self.create(
@@ -377,7 +381,10 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
         )
 
     @staticmethod
-    def _replace_api_names(shared_fieldset_data: dict) -> dict:
+    def _replace_api_names(
+        shared_fieldset_data: dict,
+        external_fields_map: Optional[Dict[str, str]] = None,
+    ) -> dict:
 
         fieldset_data = deepcopy(shared_fieldset_data)
         fieldset_data['api_name'] = create_api_name(
@@ -422,10 +429,21 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
                         old_ref = group_and_data.get(
                             'field',
                         )
-                        if old_ref and old_ref in fields_map:
-                            group_and_data['field'] = (
-                                fields_map[old_ref]
-                            )
+                        if old_ref:
+                            if old_ref in fields_map:
+                                group_and_data['field'] = (
+                                    fields_map[old_ref]
+                                )
+                            elif (
+                                external_fields_map
+                                and old_ref
+                                in external_fields_map
+                            ):
+                                group_and_data['field'] = (
+                                    external_fields_map[
+                                        old_ref
+                                    ]
+                                )
 
             updated_fields_data.append(field_data)
         fieldset_data['fields'] = updated_fields_data
@@ -457,9 +475,15 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
         api_name: Optional[str] = None,
         title: Optional[str] = None,
         description: Optional[str] = None,
+        external_fields_map: Optional[
+            Dict[str, str]
+        ] = None,
     ) -> dict:
 
-        fieldset_data = self._replace_api_names(shared_fieldset_data)
+        fieldset_data = self._replace_api_names(
+            shared_fieldset_data,
+            external_fields_map=external_fields_map,
+        )
         if api_name:
             fieldset_data['api_name'] = api_name
         if title is not None:

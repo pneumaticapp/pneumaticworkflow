@@ -12,9 +12,6 @@ from src.processes.enums import (
 from src.processes.messages import fieldset as fs_messages
 from src.processes.models.templates.fields import (
     FieldTemplate,
-    FieldTemplateRuleGroupAnd,
-    FieldTemplateRuleGroupOr,
-    FieldTemplateRuleSet,
     FieldTemplateSelection,
 )
 from src.processes.models.templates.fieldset import (
@@ -1935,6 +1932,155 @@ def test__replace_api_names__field_rulesets_cross_ref__ok(mocker):
     assert secret_field['api_name'] == new_secret
 
 
+def test__replace_api_names__cross_fieldset_ref__ok(mocker):
+
+    """
+    BUG-13 regression: field-level Show rulesets referencing a field
+    from ANOTHER shared fieldset resolve via external_fields_map.
+    """
+
+    # arrange
+    service = FieldSetTemplateService(
+        user=create_test_owner(account=create_test_account()),
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+    )
+    shared_fieldset_data = {
+        'api_name': 'old-fs-B',
+        'fields': [
+            {
+                'api_name': 'old-text-field',
+                'name': 'Text',
+                'selections': [],
+                'rulesets': [
+                    {
+                        'api_name': 'old-ruleset-1',
+                        'name': 'Show when dropdown',
+                        'type': FieldRuleType.SHOW,
+                        'groups_or': [
+                            {
+                                'api_name': 'old-or-1',
+                                'groups_and': [
+                                    {
+                                        'api_name': 'old-and-1',
+                                        'field': (
+                                            'approve-dropdown'
+                                        ),
+                                        'operator': (
+                                            FieldRuleOperator
+                                            .EQUAL
+                                        ),
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+        'rulesets': [],
+    }
+    external_fields_map = {
+        'approve-dropdown': 'field-gqdx2x',
+    }
+    new_fs = 'new-fs-B'
+    new_text = 'new-text-field'
+    new_ruleset = 'new-ruleset-1'
+    new_or = 'new-or-1'
+    new_and = 'new-and-1'
+    mocker.patch(
+        'src.processes.services.fieldsets.fieldset'
+        '.create_api_name',
+        side_effect=[
+            new_fs, new_text, new_ruleset, new_or, new_and,
+        ],
+    )
+
+    # act
+    result = service._replace_api_names(
+        shared_fieldset_data=shared_fieldset_data,
+        external_fields_map=external_fields_map,
+    )
+
+    # assert — cross-fieldset reference resolved
+    group_and = (
+        result['fields'][0]['rulesets'][0]
+        ['groups_or'][0]['groups_and'][0]
+    )
+    assert group_and['field'] == 'field-gqdx2x'
+    assert group_and['api_name'] == new_and
+
+
+def test__replace_api_names__cross_ref_no_map__unchanged(mocker):
+
+    """
+    BUG-13: without external_fields_map a cross-fieldset
+    reference stays as the original shared api_name.
+    """
+
+    # arrange
+    service = FieldSetTemplateService(
+        user=create_test_owner(account=create_test_account()),
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+    )
+    shared_fieldset_data = {
+        'api_name': 'old-fs',
+        'fields': [
+            {
+                'api_name': 'old-text',
+                'name': 'Text',
+                'selections': [],
+                'rulesets': [
+                    {
+                        'api_name': 'old-rs',
+                        'name': 'Show',
+                        'type': FieldRuleType.SHOW,
+                        'groups_or': [
+                            {
+                                'api_name': 'old-or',
+                                'groups_and': [
+                                    {
+                                        'api_name': 'old-and',
+                                        'field': 'ext-field',
+                                        'operator': (
+                                            FieldRuleOperator
+                                            .EQUAL
+                                        ),
+                                        'value': 'x',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+        'rulesets': [],
+    }
+    mocker.patch(
+        'src.processes.services.fieldsets.fieldset'
+        '.create_api_name',
+        side_effect=[
+            'new-fs', 'new-text', 'new-rs',
+            'new-or', 'new-and',
+        ],
+    )
+
+    # act — no external_fields_map
+    result = service._replace_api_names(
+        shared_fieldset_data=shared_fieldset_data,
+    )
+
+    # assert — reference unchanged (original behaviour)
+    group_and = (
+        result['fields'][0]['rulesets'][0]
+        ['groups_or'][0]['groups_and'][0]
+    )
+    assert group_and['field'] == 'ext-field'
+
+
 def test__get_new_fieldset_data__default_params__ok(mocker):
 
     """
@@ -1963,7 +2109,10 @@ def test__get_new_fieldset_data__default_params__ok(mocker):
 
     # assert
     assert 'order' not in result
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__api_name_provided__ok(mocker):
@@ -1996,7 +2145,10 @@ def test__get_new_fieldset_data__api_name_provided__ok(mocker):
 
     # assert
     assert result['api_name'] == override_api_name
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__api_name_omitted__ok(mocker):
@@ -2028,7 +2180,10 @@ def test__get_new_fieldset_data__api_name_omitted__ok(mocker):
 
     # assert
     assert result['api_name'] == mocked_api_name
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__title_provided__ok(mocker):
@@ -2061,7 +2216,10 @@ def test__get_new_fieldset_data__title_provided__ok(mocker):
 
     # assert
     assert result['title'] == override_title
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__title_omitted__ok(mocker):
@@ -2093,7 +2251,10 @@ def test__get_new_fieldset_data__title_omitted__ok(mocker):
 
     # assert
     assert result['title'] == original_title
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__title_empty_string__ok(mocker):
@@ -2125,7 +2286,10 @@ def test__get_new_fieldset_data__title_empty_string__ok(mocker):
 
     # assert
     assert result['title'] == ''
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__description_provided__ok(mocker):
@@ -2158,7 +2322,10 @@ def test__get_new_fieldset_data__description_provided__ok(mocker):
 
     # assert
     assert result['description'] == override_description
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__description_omitted__ok(mocker):
@@ -2190,7 +2357,10 @@ def test__get_new_fieldset_data__description_omitted__ok(mocker):
 
     # assert
     assert result['description'] == original_description
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__description_empty_string__ok(mocker):
@@ -2222,7 +2392,10 @@ def test__get_new_fieldset_data__description_empty_string__ok(mocker):
 
     # assert
     assert result['description'] == ''
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__order_present__removed(mocker):
@@ -2253,7 +2426,10 @@ def test__get_new_fieldset_data__order_present__removed(mocker):
 
     # assert
     assert 'order' not in result
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__get_new_fieldset_data__no_order__ok(mocker):
@@ -2284,7 +2460,10 @@ def test__get_new_fieldset_data__no_order__ok(mocker):
 
     # assert
     assert 'order' not in result
-    replace_api_names_mock.assert_called_once_with(shared_fieldset_data)
+    replace_api_names_mock.assert_called_once_with(
+        shared_fieldset_data,
+        external_fields_map=None,
+    )
 
 
 def test__create_from_shared__default_params__ok(mocker):
@@ -2330,6 +2509,7 @@ def test__create_from_shared__default_params__ok(mocker):
         api_name=None,
         title=None,
         description=None,
+        external_fields_map=None,
     )
     create_mock.assert_called_once_with(
         api_name='new-fs',
@@ -2398,6 +2578,7 @@ def test__create_from_shared__all_params__ok(mocker):
         api_name=api_name,
         title=title,
         description=description,
+        external_fields_map=None,
     )
     create_mock.assert_called_once_with(
         api_name=api_name,
@@ -2532,7 +2713,9 @@ def test__get_clone__ok(mocker):
     get_new_fieldset_data_mock.assert_called_once_with(
         shared_fieldset_data=instance_data,
     )
-    create_shared_fieldset_mock.assert_called_once_with(**result_data)
+    create_shared_fieldset_mock.assert_called_once_with(
+        **result_data,
+    )
 
 
 def test_create_shared_fieldset__valid__emit_fieldset_created(mocker):

@@ -560,12 +560,13 @@ def test_is_field_in_scope__no_fieldset_no_ids__task_scope__false():
 # --- apply_field_rulesets ---
 
 
-def test_apply_field_rulesets__show_removed__unhides():
+def test_apply_field_rulesets__show_removed__keeps_hidden():
 
     """
 
-    Field hidden by a former Show ruleset is reset to visible
-    when all Show rulesets are deleted.
+    Field hidden by a Show ruleset stays hidden after the
+    ruleset is deleted. Unhiding is handled by version update
+    (which syncs is_hidden from the template).
 
     """
 
@@ -635,16 +636,18 @@ def test_apply_field_rulesets__show_removed__unhides():
     # act
     service.apply_field_rulesets()
 
-    # assert
+    # assert — field stays hidden (version update resets via
+    # _update_field defaults, not apply_field_rulesets)
     target_field.refresh_from_db()
-    assert target_field.is_hidden is False
+    assert target_field.is_hidden is True
 
 
-def test_apply_field_rulesets__empty_list__unhides_all():
+def test_apply_field_rulesets__empty_list__preserves_hidden():
 
     """
 
-    Explicit empty rulesets list resets all stale hidden fields.
+    Explicit empty rulesets list does not change is_hidden.
+    Fields retain their current visibility.
 
     """
 
@@ -685,7 +688,7 @@ def test_apply_field_rulesets__empty_list__unhides_all():
     # assert
     hidden_field.refresh_from_db()
     visible_field.refresh_from_db()
-    assert hidden_field.is_hidden is False
+    assert hidden_field.is_hidden is True
     assert visible_field.is_hidden is False
 
 
@@ -761,12 +764,12 @@ def test_apply_field_rulesets__show_not_met__stays_hidden():
     assert target_field.is_hidden is True
 
 
-def test_apply_field_rulesets__validator_only__unhides():
+def test_apply_field_rulesets__validator_only__stays_hidden():
 
     """
 
     Field with only validator rulesets and is_hidden=True
-    is reset to visible (validators don't control visibility).
+    stays hidden. Validators are skipped for hidden fields.
 
     """
 
@@ -827,15 +830,15 @@ def test_apply_field_rulesets__validator_only__unhides():
 
     # assert
     target_field.refresh_from_db()
-    assert target_field.is_hidden is False
+    assert target_field.is_hidden is True
 
 
-def test_apply_field_rulesets__mix__show_hidden_stale_unhidden():
+def test_apply_field_rulesets__mix__show_hidden_no_show_preserved():
 
     """
 
     Field A has a Show rule (not met) and stays hidden.
-    Field B was hidden but has no Show rules — reset to visible.
+    Field B was hidden and has no Show rules — stays hidden.
 
     """
 
@@ -910,7 +913,7 @@ def test_apply_field_rulesets__mix__show_hidden_stale_unhidden():
     field_a.refresh_from_db()
     field_b.refresh_from_db()
     assert field_a.is_hidden is True
-    assert field_b.is_hidden is False
+    assert field_b.is_hidden is True
 
 
 def test_apply_field_rulesets__no_rulesets_in_db__ok():
@@ -918,7 +921,7 @@ def test_apply_field_rulesets__no_rulesets_in_db__ok():
     """
 
     No rulesets in DB, rulesets=None (default).
-    No error, stale hidden fields are reset.
+    No error, hidden fields are preserved.
 
     """
 
@@ -949,7 +952,7 @@ def test_apply_field_rulesets__no_rulesets_in_db__ok():
 
     # assert
     hidden_field.refresh_from_db()
-    assert hidden_field.is_hidden is False
+    assert hidden_field.is_hidden is True
 
 
 def test_apply_field_rulesets__user_field_with_user_id__no_error():
@@ -1174,3 +1177,56 @@ def test_apply_field_rulesets__user_field_with_group_id__no_error():
     group_field.refresh_from_db()
     assert group_field.is_hidden is False
     assert group_field.group_id == 999
+
+
+@pytest.mark.django_db
+def test_apply_field_rulesets__template_hidden_no_show__stays_hidden():
+
+    """
+
+    BUG-UH regression: field hidden via Hidden toggle in the
+    template (is_hidden=True, no Show rulesets) must stay
+    hidden after apply_field_rulesets.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    hidden_field = TaskField.objects.create(
+        name='Secret',
+        api_name='secret-1',
+        type=FieldType.STRING,
+        is_required=True,
+        is_hidden=True,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    visible_field = TaskField.objects.create(
+        name='Visible',
+        api_name='visible-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=False,
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    service.apply_field_rulesets()
+
+    # assert
+    hidden_field.refresh_from_db()
+    visible_field.refresh_from_db()
+    assert hidden_field.is_hidden is True
+    assert visible_field.is_hidden is False

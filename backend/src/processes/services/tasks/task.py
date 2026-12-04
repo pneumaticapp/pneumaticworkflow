@@ -3,7 +3,6 @@ from datetime import timezone as tz
 from typing import Dict, Optional
 
 from django.contrib.auth import get_user_model
-from django.db.models import Q
 
 from src.logs.events import AuditEventService
 from src.notifications.tasks import send_due_date_changed
@@ -221,9 +220,12 @@ class TaskService(
             .filter(task=instance_template)
             .values_list('id', flat=True)
         )
-        for field_template in instance_template.fields.exclude(
-            fieldset__in=active_fieldset_ids,
-        ):
+        field_templates = (
+            instance_template.fields
+            .exclude(fieldset__in=active_fieldset_ids)
+            .prefetch_related('rulesets__groups_or__groups_and')
+        )
+        for field_template in field_templates:
             service = TaskFieldService(user=self.user)
             service.create(
                 instance_template=field_template,
@@ -334,10 +336,6 @@ class TaskService(
                         start_date = task.date_completed
             elif rule in DueDateRule.FIELD_RULES:
                 field = TaskField.objects.filter(
-                    (
-                        Q(task__workflow_id=self.instance.workflow_id) |
-                        Q(kickoff__workflow_id=self.instance.workflow_id)
-                    ),
                     workflow_id=self.instance.workflow_id,
                     api_name=raw_due_date.source_id,
                     type=FieldType.DATE,

@@ -1,5 +1,3 @@
-from django.db.models import Q
-
 from src.processes.enums import (
     PredicateOperator,
 )
@@ -11,8 +9,7 @@ from .base import Resolver
 class CheckboxResolver(Resolver):
     def _prepare_args(self):
         field = TaskField.objects.get(
-            Q(task__workflow_id=self._workflow_id) |
-            Q(kickoff__workflow_id=self._workflow_id),
+            workflow_id=self._workflow_id,
             api_name=self._predicate.field,
         )
         self.field_value = field.value.split(',') if field.value else []

@@ -95,11 +95,10 @@ class FieldSetRuleSetService(BaseModelService):
         **kwargs,
     ):
         if fields_api_names is None and instance_template:
-            fields_api_names = list(
-                instance_template.fields.values_list(
-                    'api_name', flat=True,
-                ),
-            )
+            fields_api_names = [
+                f.api_name
+                for f in instance_template.fields.all()
+            ]
 
         if fields_api_names:
             task_fields = TaskField.objects.filter(
@@ -183,7 +182,7 @@ class FieldSetRuleSetService(BaseModelService):
                 self._create_group_or(data=group_or_item)
 
     def _create_actions(self, **kwargs):
-        if kwargs.get('skip_validation') is False:
+        if not kwargs.get('skip_validation'):
             self.validate(**kwargs)
 
     def _get_fields_sum(self) -> Tuple[Decimal, bool]:

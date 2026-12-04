@@ -852,6 +852,52 @@ def test_create__skip_validation_false__validates():
     assert ex.value.message == MSG_FS_0002('100')
 
 
+def test_create__no_skip_validation__validates():
+
+    """ Omitting skip_validation defaults to validation enabled """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    workflow = create_test_workflow(user=user)
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        name='Finances',
+    )
+    TaskField.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+        name='Cost 1',
+        type=FieldType.NUMBER,
+        api_name='cost-1',
+        value='50',
+    )
+    service = FieldSetRuleSetService(user=user)
+
+    # act & assert
+    with pytest.raises(FieldsetServiceException) as ex:
+        service.create(
+            fieldset=fieldset,
+            workflow=workflow,
+            fields=['cost-1'],
+            groups_or=[{
+                'api_name': 'gr-or-1',
+                'groups_and': [{
+                    'operator': (
+                        FieldSetRuleOperator.SUM_EQUAL
+                    ),
+                    'value': '100',
+                    'api_name': 'gr-and-1',
+                }],
+            }],
+            api_name='rs-no-skip',
+        )
+
+    assert ex.value.message == MSG_FS_0002('100')
+
+
 def test_validate__custom_message__raises_exception():
 
     """ Validation uses custom ruleset message if provided """

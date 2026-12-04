@@ -104,13 +104,22 @@ class KickoffValueSerializer(
                     fields_data=fields_data,
                     skip_validation=True,
                 )
-            for field_template in kickoff.fields.filter(fieldset__isnull=True):
+            field_templates = (
+                kickoff.fields
+                .filter(fieldset__isnull=True)
+                .prefetch_related(
+                    'rulesets__groups_or__groups_and',
+                )
+            )
+            for field_template in field_templates:
                 service = TaskFieldService(user=self.context['user'])
                 service.create(
                     instance_template=field_template,
                     workflow_id=workflow.id,
                     kickoff_id=instance.id,
-                    value=fields_data.get(field_template.api_name),
+                    value=fields_data.get(
+                        field_template.api_name,
+                    ),
                 )
         except TaskFieldException as ex:
             self.raise_validation_error(

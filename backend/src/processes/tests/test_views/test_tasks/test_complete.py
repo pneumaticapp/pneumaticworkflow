@@ -6,6 +6,8 @@ from src.authentication.services.guest_auth import GuestJWTAuthService
 from src.processes.enums import (
     FieldRuleOperator,
     FieldRuleType,
+    FieldSetRuleOperator,
+    FieldSetRuleType,
     FieldType,
     OwnerRole,
     OwnerType,
@@ -18,7 +20,13 @@ from src.processes.models.workflows.fields import (
     FieldRuleSet,
     TaskField,
 )
-from src.processes.models.workflows.fieldset import FieldSet
+from src.processes.models.workflows.fieldset import (
+    FieldSet,
+    FieldSetRule,
+    FieldSetRuleGroupAnd,
+    FieldSetRuleGroupOr,
+    FieldSetRuleSet,
+)
 from src.processes.models.workflows.task import TaskPerformer
 from src.processes.models.templates.owner import TemplateOwner
 from src.processes.services.exceptions import (
@@ -1478,3 +1486,151 @@ def test_complete__required_fieldset_field_omitted__validation_error(
     assert response.data['code'] == ErrorCode.VALIDATION_ERROR
     assert response.data['message'] == MSG_PW_0023
     assert response.data['details']['api_name'] == 'fs-required'
+
+
+def test_complete__required_field_before_sum_rule__validation_error(
+    api_client,
+):
+
+    """
+
+    BUG-OC regression: when both a required field is empty and
+    a sum rule would fail, the required-field error (MSG_PW_0023)
+    is returned — not the sum-rule error.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        task=task,
+        name='Allocation',
+    )
+    TaskField.objects.create(
+        name='Recipient',
+        api_name='recipient',
+        type=FieldType.STRING,
+        is_required=True,
+        value='',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    field_a = TaskField.objects.create(
+        name='Part A',
+        api_name='part-a',
+        type=FieldType.NUMBER,
+        value='30',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    field_b = TaskField.objects.create(
+        name='Part B',
+        api_name='part-b',
+        type=FieldType.NUMBER,
+        value='20',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    ruleset = FieldSetRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+    )
+    ruleset.fields.add(field_a, field_b)
+    group_or = FieldSetRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+    )
+    FieldSetRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        operator=FieldSetRuleOperator.SUM_EQUAL,
+        value='100',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert — required-field error, not sum error
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == MSG_PW_0023
+    assert response.data['details']['api_name'] == 'recipient'
+
+
+def test_complete__legacy_fieldset_rule_validated__validation_error(
+    api_client,
+):
+
+    """
+
+    BUG-OF regression: fieldsets with only deprecated FieldSetRule
+    (no FieldSetRuleSet) must still be validated on task completion.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        task=task,
+        name='Budget',
+    )
+    field_1 = TaskField.objects.create(
+        name='Part 1',
+        api_name='part-1',
+        type=FieldType.NUMBER,
+        value='30',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    field_2 = TaskField.objects.create(
+        name='Part 2',
+        api_name='part-2',
+        type=FieldType.NUMBER,
+        value='20',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    rule = FieldSetRule.objects.create(
+        account=account,
+        fieldset=fieldset,
+        type=FieldSetRuleType.SUM_EQUAL,
+        value='100',
+    )
+    field_1.rules.add(rule)
+    field_2.rules.add(rule)
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert — sum error from legacy FieldSetRule
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR

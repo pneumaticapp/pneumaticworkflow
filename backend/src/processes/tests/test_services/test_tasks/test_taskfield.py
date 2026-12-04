@@ -2870,6 +2870,40 @@ def test__has_show_rulesets__template_no_show__false():
     assert result is False
 
 
+def test__has_show_rulesets__only_validator__false():
+
+    """Runtime field has only Validator rulesets — returns False."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    workflow = create_test_workflow(user=user, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+    task_field = TaskField.objects.create(
+        task=task,
+        api_name='api-name-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        account=account,
+    )
+    FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=task_field,
+        name='Validator rule',
+        type=FieldRuleType.VALIDATOR,
+        order=0,
+        api_name='ruleset-val-1',
+    )
+    service = TaskFieldService(instance=task_field, user=user)
+
+    # act
+    result = service._has_show_rulesets()
+
+    # assert
+    assert result is False
+
+
 def test__create_rulesets__one_ruleset__ok():
 
     """ Template ruleset of the field is copied with its group tree """

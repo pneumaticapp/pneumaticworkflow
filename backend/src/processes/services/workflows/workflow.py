@@ -3,6 +3,7 @@ from typing import Any, Dict, Iterable, Optional
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from src.analysis.actions import (
@@ -254,21 +255,11 @@ class WorkflowService(
             if field.is_hidden != was_hidden:
                 fields_to_update.append(field)
 
-        # Unhide fields whose Show rulesets were all removed:
-        # they keep is_hidden=True but no longer appear in
-        # rules_by_field, so apply_rulesets never resets them.
         fields_with_show = {
             field_id
             for field_id, rules in rules_by_field.items()
             if any(r.type_show for r in rules)
         }
-        for field in fields_by_api_name.values():
-            if (
-                field.is_hidden
-                and field.id not in fields_with_show
-            ):
-                field.is_hidden = False
-                fields_to_update.append(field)
 
         if fields_to_update:
             TaskField.objects.bulk_update(
@@ -304,7 +295,11 @@ class WorkflowService(
         if kickoff is None:
             return
         fieldsets = kickoff.fieldsets.filter(
-            rulesets__isnull=False,
+            Q(rulesets__isnull=False)
+            | Q(rules__isnull=False),
+        ).prefetch_related(
+            'rulesets__groups_or__groups_and',
+            'rulesets__fields',
         ).distinct()
         for fieldset in fieldsets:
             service = FieldSetService(
