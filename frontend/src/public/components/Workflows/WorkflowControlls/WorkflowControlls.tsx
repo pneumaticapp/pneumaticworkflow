@@ -17,6 +17,7 @@ import {
 } from '../../icons';
 import { isArrayWithItems } from '../../../utils/helpers';
 import { getCanChangeWorkflow } from '../../../redux/selectors/permissions';
+import { getAuthUserId } from '../../../redux/selectors/authUser';
 import type { IPassedTask, IWorkflowClient, IWorkflowDetailsClient } from '../../../types/workflow';
 import { EWorkflowStatus } from '../../../types/workflow';
 import { NotificationManager } from '../../UI/Notifications';
@@ -63,10 +64,13 @@ export function WorkflowControllsComponents({
   const [isUrgent, setIsUrgent] = React.useState(workflow.isUrgent);
 
   const canControlWorkflow = useSelector(getCanChangeWorkflow(workflow.id));
+  const authUserId = useSelector(getAuthUserId);
 
   const workflowId = workflow.id;
   const templateId = workflow.template?.id;
   const completedTasks = workflow?.completedTasks;
+  const canStarterDelete =
+    workflow.starterCanDelete && workflow.workflowStarter === authUserId && completedTasks.length === 0;
   const snoozeOptions = getSnoozeOptions(formatMessage, timezone);
 
   const canCloneWorkflow = Boolean(workflow.template?.isActive);
@@ -148,6 +152,17 @@ export function WorkflowControllsComponents({
         onSuccess: onWorkflowSnoozed,
       }),
     );
+  };
+
+  const deleteOption: TDropdownMenuOption = {
+    label: formatMessage({ id: 'workflows.card-delete' }),
+    onClick: handleDeleteWorkflow,
+    Icon: TrashIcon,
+    withConfirmation: true,
+    isHidden: workflow.status === EWorkflowStatus.Aborted,
+    withUpperline: canControlWorkflow,
+    color: 'red',
+    size: 'sm',
   };
 
   const options: TDropdownMenuOption[] = [
@@ -241,17 +256,16 @@ export function WorkflowControllsComponents({
       isHidden: !canEndWorkflow,
       size: 'sm',
     },
-    {
-      label: formatMessage({ id: 'workflows.card-delete' }),
-      onClick: handleDeleteWorkflow,
-      Icon: TrashIcon,
-      withConfirmation: true,
-      isHidden: workflow.status === EWorkflowStatus.Aborted,
-      withUpperline: true,
-      color: 'red',
-      size: 'sm',
-    },
+    deleteOption,
   ];
 
-  return <>{children(canControlWorkflow ? options : [])}</>;
+  const getAvailableOptions = () => {
+    if (canControlWorkflow) {
+      return options;
+    }
+
+    return canStarterDelete && workflow.status !== EWorkflowStatus.Aborted ? [deleteOption] : [];
+  };
+
+  return <>{children(getAvailableOptions())}</>;
 }

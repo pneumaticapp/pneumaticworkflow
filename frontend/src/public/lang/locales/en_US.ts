@@ -660,6 +660,9 @@ export const enMessages = {
   'templates.enable-to-complete-workflow': 'Complete \nat any stage',
   'templates.notify-on-completion': 'NOTIFY ON COMPLETION',
   'templates.daily-reminder': 'DAILY REMINDER',
+  'templates.first-step-delete': 'FIRST STEP DELETE',
+  'templates.first-step-delete-tooltip':
+    'Allow starters to delete workflows for which only first step tasks are active',
   'template.name-placeholder': 'Template Name',
   'template.view-mode': 'View mode',
   'template.view-line': 'Line',

@@ -570,6 +570,9 @@ export const ruMessages = {
   'templates.enable-to-complete-workflow': 'Завершить \nна любом этапе',
   'templates.notify-on-completion': 'Уведомлять при завершении',
   'templates.daily-reminder': 'Ежедневное напоминание',
+  'templates.first-step-delete': 'Удаление на первом шаге',
+  'templates.first-step-delete-tooltip':
+    'Разрешить стартерам удалять процессы, в которых активны только задачи первого шага',
   'template.name-placeholder': 'Название Шаблона',
   'template.view-mode': 'Режим просмотра',
   'template.view-line': 'Линия',

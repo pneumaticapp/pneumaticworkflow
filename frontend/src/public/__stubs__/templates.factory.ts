@@ -59,6 +59,7 @@ export const makeTemplateResponse = (overrides: Partial<ITemplateResponse> = {})
   finalizable: false,
   completionNotification: false,
   reminderNotification: false,
+  starterCanDelete: false,
   dateUpdated: null,
   updatedBy: null,
   owners: [],
