@@ -58,6 +58,7 @@ from src.processes.tests.fixtures import (
     create_invited_user,
     create_test_account,
     create_test_admin,
+    create_test_field_show_ruleset,
     create_test_owner,
     create_test_template,
     create_test_workflow,
@@ -1670,5 +1671,123 @@ class TestWorkflowUpdateVersionService:
             api_name=source_ft.api_name,
             is_deleted=False,
         ).exists()
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
+
+    def test_update_from_version__new_required_show_field__ok(
+        self,
+    ):
+
+        """
+
+        BUG-11 regression: when a template adds a new required
+        field with a Show ruleset and the Show condition is
+        already satisfied by existing kickoff data, version
+        update must not raise FieldRuleCheckServiceException.
+        Only visibility is recalculated during version update,
+        required+empty validation is skipped.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+
+        # Kickoff checkbox — the Show condition source
+        flag_ft = FieldTemplate.objects.create(
+            type=FieldType.CHECKBOX,
+            name='Flag',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+        FieldTemplateSelection.objects.create(
+            value='Yes',
+            field_template=flag_ft,
+            template=template,
+        )
+
+        # Version 1: template with flag only
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        # Apply v1 to create kickoff fields
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Simulate: user checked "Yes" in kickoff
+        kickoff = workflow.kickoff_instance
+        flag_field = kickoff.output.get(
+            api_name=flag_ft.api_name,
+        )
+        flag_field.value = 'Yes'
+        flag_field.save(update_fields=['value'])
+
+        # Add a new required field with Show (show when Flag=Yes)
+        new_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Details',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+            is_required=True,
+            is_hidden=True,
+        )
+        create_test_field_show_ruleset(
+            account=account,
+            template=template,
+            field=new_ft,
+            source_field_api_name=flag_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='Yes',
+        )
+
+        # Version 2: with the new required Show field
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act — must not raise
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — field created, visible (condition met), empty
+        new_field = kickoff.output.get(
+            api_name=new_ft.api_name,
+        )
+        assert new_field.is_required is True
+        assert new_field.is_hidden is False
+        assert new_field.value == ''
         workflow.refresh_from_db()
         assert workflow.version == v2.version

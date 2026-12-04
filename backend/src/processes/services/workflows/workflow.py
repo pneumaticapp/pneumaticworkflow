@@ -221,6 +221,7 @@ class WorkflowService(
         self,
         rulesets: Optional[Iterable] = None,
         task_id: Optional[int] = None,
+        validate_required: bool = True,
     ):
 
         """ Call inside the transaction that saved the kickoff values and
@@ -230,6 +231,10 @@ class WorkflowService(
             task_id — when set, only the given task's fields are
             validated for required+visible+empty; when None (kickoff
             scope) only kickoff fields are validated.
+
+            validate_required — when False, skip the
+            required+visible+empty check. Used by version update
+            where new fields are legitimately empty.
         """
 
         if rulesets is None:
@@ -265,6 +270,8 @@ class WorkflowService(
             TaskField.objects.bulk_update(
                 fields_to_update, ['is_hidden'],
             )
+        if not validate_required:
+            return
         for field_id, field_rules in rules_by_field.items():
             if field_id not in fields_with_show:
                 continue
