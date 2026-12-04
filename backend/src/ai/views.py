@@ -35,9 +35,9 @@ from src.openapi.responses import (
 )
 from src.openapi.parameters import LIMIT_OFFSET_PARAMS
 from src.openapi.examples import (
-    AI_AGENT_CREATE_EXAMPLE,
-    AI_PROVIDER_BY_VENDOR_EXAMPLE,
-    AI_PROVIDER_CREATE_EXAMPLE,
+    AI_AGENT_CREATE_EXAMPLES,
+    AI_PROVIDER_BY_VENDOR_EXAMPLES,
+    AI_PROVIDER_CREATE_EXAMPLES,
 )
 from src.openapi.helpers import unpaginated_schema
 from src.utils.validation import raise_validation_error
@@ -106,7 +106,7 @@ class AIProviderViewSet(
         summary='Create AI provider',
         description=ACCESS_AI_ADMIN,
         request=AIProviderSerializer,
-        examples=[AI_PROVIDER_CREATE_EXAMPLE],
+        examples=AI_PROVIDER_CREATE_EXAMPLES,
         responses={
             201: AIProviderResponseSerializer,
             400: VALIDATION_ERROR,
@@ -134,7 +134,7 @@ class AIProviderViewSet(
         summary='Create AI provider by vendor',
         description=ACCESS_AI_ADMIN,
         request=AIProviderByVendorSerializer,
-        examples=[AI_PROVIDER_BY_VENDOR_EXAMPLE],
+        examples=AI_PROVIDER_BY_VENDOR_EXAMPLES,
         responses={
             201: AIProviderResponseSerializer,
             400: VALIDATION_ERROR,
@@ -347,7 +347,7 @@ class AIAgentViewSet(
         summary='Create AI agent',
         description=ACCESS_AI_ADMIN,
         request=AIAgentSerializer,
-        examples=[AI_AGENT_CREATE_EXAMPLE],
+        examples=AI_AGENT_CREATE_EXAMPLES,
         responses={
             201: AIAgentSerializer,
             400: VALIDATION_ERROR,

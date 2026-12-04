@@ -8,6 +8,7 @@ from src.generics.mixins.views import (
     AnonymousWorkflowMixin,
     CustomViewSetMixin,
 )
+from src.openapi.examples import TEMPLATE_PUBLIC_RUN_EXAMPLES
 from src.openapi.permission_docs import ACCESS_PUBLIC_TEMPLATE
 from src.openapi.public_contract_serializers import (
     PublicTemplateRunRequestSerializer,
@@ -98,6 +99,7 @@ class PublicTemplateViewSet(
         ),
         auth=[{'publicTemplateAuth': []}],
         request=PublicTemplateRunRequestSerializer,
+        examples=TEMPLATE_PUBLIC_RUN_EXAMPLES,
         responses={
             200: PublicTemplateRunResponseSerializer,
             204: EMPTY,

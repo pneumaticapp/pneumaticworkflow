@@ -20,7 +20,7 @@ from src.openapi.responses import (
     UNAUTHORIZED,
     VALIDATION_ERROR,
 )
-from src.openapi.examples import WEBHOOK_SUBSCRIBE_EXAMPLE
+from src.openapi.examples import WEBHOOK_SUBSCRIBE_EXAMPLES
 from src.webhooks.serializers import (
     WebHookSubscribeSerializer,
 )
@@ -46,7 +46,7 @@ class WebHookViewSet(
         summary='Subscribe to all webhook events',
         description=ACCESS_ADMIN_BASE,
         request=WebHookSubscribeSerializer,
-        examples=[WEBHOOK_SUBSCRIBE_EXAMPLE],
+        examples=WEBHOOK_SUBSCRIBE_EXAMPLES,
         responses={
             204: EMPTY,
             400: VALIDATION_ERROR,
