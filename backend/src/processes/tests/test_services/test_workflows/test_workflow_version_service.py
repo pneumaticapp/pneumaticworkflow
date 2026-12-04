@@ -1791,3 +1791,321 @@ class TestWorkflowUpdateVersionService:
         assert new_field.value == ''
         workflow.refresh_from_db()
         assert workflow.version == v2.version
+
+    def test_update_from_version__new_optional_show_field__hidden(
+        self,
+    ):
+
+        """
+
+        Version update adds a new optional field with a Show
+        ruleset. The Show condition is NOT met (source field
+        empty) → the new field must be hidden.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+
+        flag_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Flag',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+
+        # Version 1: flag field only
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Flag field left empty — Show condition won't be met
+
+        # Add new optional field with Show (show when Flag=yes)
+        new_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Details',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+            is_required=False,
+            is_hidden=True,
+        )
+        create_test_field_show_ruleset(
+            account=account,
+            template=template,
+            field=new_ft,
+            source_field_api_name=flag_ft.api_name,
+        )
+
+        # Version 2: with the new Show field
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — field hidden (condition not met)
+        kickoff = workflow.kickoff_instance
+        new_field = kickoff.output.get(
+            api_name=new_ft.api_name,
+        )
+        assert new_field.is_hidden is True
+        assert new_field.is_required is False
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
+
+    def test_update_from_version__new_required_show_field_unmet__hidden(
+        self,
+    ):
+
+        """
+
+        Version update adds a new required field with a Show
+        ruleset. The Show condition is NOT met → the field
+        stays hidden and version update succeeds (hidden
+        required fields are not validated).
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+
+        flag_ft = FieldTemplate.objects.create(
+            type=FieldType.CHECKBOX,
+            name='Flag',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+        FieldTemplateSelection.objects.create(
+            value='Yes',
+            field_template=flag_ft,
+            template=template,
+        )
+
+        # Version 1: flag field only
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Flag left unchecked — Show condition won't be met
+
+        # Add new required field with Show (show when Flag=Yes)
+        new_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Details',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+            is_required=True,
+            is_hidden=True,
+        )
+        create_test_field_show_ruleset(
+            account=account,
+            template=template,
+            field=new_ft,
+            source_field_api_name=flag_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='Yes',
+        )
+
+        # Version 2: with the new required Show field
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act — must not raise
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — field hidden (condition not met), required
+        kickoff = workflow.kickoff_instance
+        new_field = kickoff.output.get(
+            api_name=new_ft.api_name,
+        )
+        assert new_field.is_hidden is True
+        assert new_field.is_required is True
+        assert new_field.value == ''
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
+
+    def test_update_from_version__task_show_refs_kickoff__ok(
+        self,
+    ):
+
+        """
+
+        Version update adds a task field with a Show ruleset
+        that references a kickoff field. The kickoff field
+        has a value that satisfies the condition → the task
+        field becomes visible.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+        task_tpl = template.tasks.get(number=1)
+
+        # Kickoff string field — the Show condition source
+        source_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Priority',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+
+        # Version 1: only kickoff field
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Set kickoff value that will satisfy Show condition
+        kickoff = workflow.kickoff_instance
+        source_field = kickoff.output.get(
+            api_name=source_ft.api_name,
+        )
+        source_field.value = 'high'
+        source_field.save(update_fields=['value'])
+
+        # Add task field with Show referencing kickoff field
+        target_ft = FieldTemplate.objects.create(
+            type=FieldType.TEXT,
+            name='Justification',
+            task=task_tpl,
+            template=template,
+            account=account,
+            is_hidden=True,
+        )
+        create_test_field_show_ruleset(
+            account=account,
+            template=template,
+            field=target_ft,
+            source_field_api_name=source_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='high',
+        )
+
+        # Version 2: with task Show field
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — task field visible (kickoff value = 'high')
+        task = workflow.tasks.get(number=1)
+        target_field = task.output.get(
+            api_name=target_ft.api_name,
+        )
+        assert target_field.is_hidden is False
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
