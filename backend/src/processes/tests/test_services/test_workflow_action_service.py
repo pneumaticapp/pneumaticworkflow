@@ -15123,3 +15123,177 @@ def test_force_resume_workflow__last_member_left__skip_and_advance(
             task=next_task,
             user=owner,
         )
+
+
+def test_complete_return_recomplete__number_zero__ok(mocker):
+
+    """ Complete → return → re-complete cycle with required Number = 0.
+        Value '0' must survive the round-trip and is_hidden must be
+        recalculated on return. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=2)
+    task_1 = workflow.tasks.get(number=1)
+
+    trigger_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-rt',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task_1,
+        account=account,
+    )
+    number_field = TaskField.objects.create(
+        name='Score',
+        api_name='score-rt',
+        type=FieldType.NUMBER,
+        value='',
+        is_required=True,
+        workflow=workflow,
+        task=task_1,
+        account=account,
+    )
+    hidden_field = TaskField.objects.create(
+        name='Hidden info',
+        api_name='hidden-rt',
+        type=FieldType.STRING,
+        value='',
+        is_required=True,
+        is_hidden=True,
+        workflow=workflow,
+        task=task_1,
+        account=account,
+    )
+    show_ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=hidden_field,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=0,
+        api_name='show-hid-rt',
+    )
+    show_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=show_ruleset,
+        api_name='show-or-rt',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=show_or,
+        field=trigger_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='show-and-rt',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.task_complete_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.task_started_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.task_revert_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.workflow_revert_event',
+    )
+    mocker.patch(
+        'src.analysis.services.AnalyticService.task_completed',
+    )
+    mocker.patch(
+        'src.analysis.services.AnalyticService.workflow_returned',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'AuditEventService.task_complete',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'AuditEventService.workflow_return',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'send_new_task_notification.delay',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'send_new_task_websocket.delay',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'schedule_sync_workflow_attachment_permissions',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'reassign_restricted_permissions_for_task',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'GuestJWTAuthService.deactivate_task_guest_cache',
+    )
+
+    service = WorkflowActionService(
+        workflow=workflow,
+        user=owner,
+        auth_type=AuthTokenType.USER,
+        is_superuser=False,
+    )
+
+    # step 1 — complete task 1 with Number = 0
+    service.complete_task_for_user(
+        task=task_1,
+        fields_values={
+            trigger_field.api_name: 'no',
+            number_field.api_name: '0',
+        },
+    )
+    number_field.refresh_from_db()
+    assert number_field.value == '0'
+    hidden_field.refresh_from_db()
+    assert hidden_field.is_hidden is True
+
+    # step 2 — return to task 1 (from active task 2)
+    task_1.refresh_from_db()
+    workflow.refresh_from_db()
+    service = WorkflowActionService(
+        workflow=workflow,
+        user=owner,
+        auth_type=AuthTokenType.USER,
+        is_superuser=False,
+    )
+    service.return_to(revert_to_task=task_1)
+
+    # verify is_hidden recalculated on return
+    hidden_field.refresh_from_db()
+    assert hidden_field.is_hidden is True
+
+    # step 3 — re-complete task 1 with Number = 0
+    task_1.refresh_from_db()
+    workflow.refresh_from_db()
+    service = WorkflowActionService(
+        workflow=workflow,
+        user=owner,
+        auth_type=AuthTokenType.USER,
+        is_superuser=False,
+    )
+    service.complete_task_for_user(
+        task=task_1,
+        fields_values={
+            trigger_field.api_name: 'no',
+            number_field.api_name: '0',
+        },
+    )
+    number_field.refresh_from_db()
+    assert number_field.value == '0'
+    hidden_field.refresh_from_db()
+    assert hidden_field.is_hidden is True
