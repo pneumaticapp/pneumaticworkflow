@@ -79,7 +79,9 @@ write_env_vars() {
 
 # Prints the value of the last active NAME= line of $ENV_FILE the way Compose
 # reads it, or nothing if there is none; spaces around "=" are allowed:
-#   "..."  up to the closing quote, with \\, \" and \$ unescaped (as written by set_env_var)
+#   "..."  up to the closing quote, with \\, \" and \$ unescaped (as written by set_env_var);
+#          other escapes such as \n are not decoded, unlike Compose, so a value edited
+#          by hand must not use them
 #   '...'  up to the closing quote, literally
 #   bare   up to " #" (an inline comment), trailing whitespace trimmed
 #
