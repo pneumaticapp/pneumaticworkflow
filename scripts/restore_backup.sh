@@ -7,6 +7,9 @@
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BACKUPS_DIR="$SCRIPT_DIR/../postgres/backups"
 
+# shellcheck source=includes/env.sh
+. "$SCRIPT_DIR/includes/env.sh"
+
 # =============================================================================
 # Color output helpers
 # =============================================================================
@@ -130,27 +133,14 @@ fi
 # Section 3: Read .env file and extract database configuration
 # =============================================================================
 
-POSTGRES_HOST="postgres"
-POSTGRES_USER="postgres_user"
-POSTGRES_PASSWORD="postgres_password"
-POSTGRES_DB="postgres_db"
-
-while IFS='=' read -r key value || [ -n "$key" ]; do
-  key=$(echo "$key" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-  value=$(echo "$value" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-
-  [ -z "$key" ] && continue
-  [[ "$key" == \#* ]] && continue
-
-  value=$(echo "$value" | sed 's/[[:space:]]\+#.*$//;s/[[:space:]]*$//')
-
-  case "$key" in
-    POSTGRES_HOST)     POSTGRES_HOST="$value" ;;
-    POSTGRES_USER)     POSTGRES_USER="$value" ;;
-    POSTGRES_PASSWORD) POSTGRES_PASSWORD="$value" ;;
-    POSTGRES_DB)       POSTGRES_DB="$value" ;;
-  esac
-done < "$ENV_FILE"
+POSTGRES_HOST=$(read_env_value POSTGRES_HOST)
+POSTGRES_USER=$(read_env_value POSTGRES_USER)
+POSTGRES_PASSWORD=$(read_env_value POSTGRES_PASSWORD)
+POSTGRES_DB=$(read_env_value POSTGRES_DB)
+POSTGRES_HOST="${POSTGRES_HOST:-postgres}"
+POSTGRES_USER="${POSTGRES_USER:-postgres_user}"
+POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-postgres_password}"
+POSTGRES_DB="${POSTGRES_DB:-postgres_db}"
 
 # =============================================================================
 # Section 3.1: Confirm database overwrite

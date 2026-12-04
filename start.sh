@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 # Prevent environment variable injection: unset all variables that are later
-# written into .env via sed. Values must be entered interactively or generated
+# written into .env. Values must be entered interactively or generated
 # by this script — never inherited from the caller's environment.
 unset SERVER_ADDRESS
 unset DJANGO_SECRET_KEY
@@ -26,81 +26,17 @@ unset MCP_ENABLE
 # Compose prefers COMPOSE_PROFILES from the environment over .env; .env must be the only source
 unset COMPOSE_PROFILES
 
-RED='\033[0;31m'
-ORANGE='\033[0;33m'
-GREEN='\033[0;32m'
-NC='\033[0m'
-
-print_error()   { echo -e "${RED}$1${NC}"; }
-print_warning() { echo -e "${ORANGE}$1${NC}"; }
-print_info()    { echo -e "${GREEN}$1${NC}"; }
-
-gen_password() {
-    openssl rand -base64 "${1:-32}" | tr -d "=+/" | cut -c1-"${2:-25}"
-}
-
-set_env_var() {
-    local name="$1" value="$2" escaped
-    if grep -qE "^#?\s*${name}=" "$ENV_FILE"; then
-        # Values typed by the user may contain characters special to the sed replacement
-        escaped=$(printf '%s' "$value" | sed 's/[\\|&]/\\&/g')
-        sed -i "s|^#\?\s*${name}=.*|${name}=${escaped}|" "$ENV_FILE"
-    else
-        [ -z "$(tail -c1 "$ENV_FILE")" ] || echo "" >> "$ENV_FILE"
-        echo "${name}=${value}" >> "$ENV_FILE"
-    fi
-}
-
-# Applies NAME=VALUE pairs to a copy of .env and replaces .env in one mv,
-# so an interrupted run leaves .env either untouched or fully updated.
-write_env_vars() {
-    local target="$ENV_FILE" pair
-    _env_tmp="$target.tmp.$$"
-    trap 'rm -f "$_env_tmp"' EXIT
-    cp -p "$target" "$_env_tmp"
-    local ENV_FILE="$_env_tmp"
-    for pair in "$@"; do
-        set_env_var "${pair%%=*}" "${pair#*=}"
-    done
-    mv "$_env_tmp" "$target"
-    trap - EXIT
-}
-
-# read that exits on EOF: inside `if` and `while` conditions set -e does not apply
-prompt_value() {
-    local _input
-    if ! IFS= read -r -p "$2" _input; then
-        echo ""
-        print_error "Input aborted, nothing was saved for this step."
+INCLUDES_DIR="$SCRIPT_DIR/scripts/includes"
+for _include in output.sh env.sh prompt.sh; do
+    if [ ! -f "$INCLUDES_DIR/$_include" ]; then
+        echo "Missing $INCLUDES_DIR/$_include: run start.sh from a full checkout of the repository." >&2
         exit 1
     fi
-    printf -v "$1" '%s' "$(strip_invisible "$_input")"
-}
+    # shellcheck source=/dev/null
+    . "$INCLUDES_DIR/$_include"
+done
 
-ask_yes_no() {
-    local _answer
-    while true; do
-        prompt_value _answer "$1 [y/n]: "
-        case "$_answer" in
-            [Yy]|[Yy][Ee][Ss]) return 0 ;;
-            [Nn]|[Nn][Oo])     return 1 ;;
-            *) print_error "Please answer yes (y) or no (n)." ;;
-        esac
-    done
-}
-
-read_env_value() {
-    grep -E "^\s*$1=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | sed 's/#.*//' | tr -d '"'"'"'[:space:]'
-}
-
-strip_invisible() {
-    local s
-    # Remove ANSI/VT escape sequences (e.g. bracket paste mode: \e[200~ ... \e[201~)
-    s=$(printf '%s' "$1" | sed 's/\x1b\[[0-9;?]*[A-Za-z~]//g')
-    # Remove leading and trailing whitespace and control characters (CR, BOM, etc.)
-    s=$(printf '%s' "$s" | LC_ALL=C sed 's/^[[:space:][:cntrl:]]*//; s/[[:space:][:cntrl:]]*$//')
-    printf '%s' "$s"
-}
+ENV_FILE="./.env"
 
 echo ""
 echo -e "${ORANGE}"
@@ -146,9 +82,9 @@ GIT_BRANCH=$(git -C "$SCRIPT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || ech
 # 1. Configuration status checks
 # =============================================================================
 
-if [ -f ".env" ]; then
+if [ -f "$ENV_FILE" ]; then
 
-    if grep -q "^SETUP_INCOMPLETE=yes" ".env"; then
+    if [ "$(read_env_value SETUP_INCOMPLETE)" = yes ]; then
 
         # 1.1 Setup was interrupted
         print_error "Previous setup was interrupted. The .env file is incomplete."
@@ -159,7 +95,7 @@ if [ -f ".env" ]; then
         INCOMPLETE_CHOICE=$(strip_invisible "$INCOMPLETE_CHOICE")
         case "$INCOMPLETE_CHOICE" in
             1)
-                rm ".env"
+                rm "$ENV_FILE"
                 print_info "Restarting setup..."
                 exec bash "$0"
                 ;;
@@ -184,24 +120,22 @@ fi
 # =============================================================================
 
 ENV_FILE_CREATED=false
-ENV_FILE="./.env"
 
-if [ ! -f ".env" ]; then
+if [ ! -f "$ENV_FILE" ]; then
 
     # 2.1 Create new .env file from default
     DEFAULT_ENV="./default.env"
     NGINX_CONF_TEMPLATE=./nginx/templates/
 
     cp "$DEFAULT_ENV" "$ENV_FILE"
-    echo "" >> "$ENV_FILE"
-    echo "SETUP_INCOMPLETE=yes" >> "$ENV_FILE"
+    set_env_var SETUP_INCOMPLETE yes
     ENV_FILE_CREATED=true
     print_info "Project configuration started"
     echo ""
 
     # 2.2 Create DJANGO_SECRET_KEY
     DJANGO_SECRET_KEY=$(cat /dev/urandom | tr -dc 'abcdefghijklmnopqrstuvwxyz0123456789!@%^*()_=+' | head -c 50)
-    sed -i "s|^#\?\s*DJANGO_SECRET_KEY=.*|DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY|"                  "$ENV_FILE"
+    set_env_var DJANGO_SECRET_KEY "$DJANGO_SECRET_KEY"
 
     # 2.3 Prompt server address
     DOMAIN_PATTERN='^([a-zA-Z0-9][a-zA-Z0-9-]*\.)+[a-zA-Z]{2,}$'
@@ -259,7 +193,7 @@ if [ ! -f ".env" ]; then
                 ;;
         esac
         if [ -n "$FORM_DOMAIN" ]; then
-            sed -i "s|^#\?\s*FORM_DOMAIN=.*|FORM_DOMAIN=$FORM_DOMAIN|" "$ENV_FILE"
+            set_env_var FORM_DOMAIN "$FORM_DOMAIN"
         fi
     fi
 
@@ -275,13 +209,13 @@ if [ ! -f ".env" ]; then
         FILE_POSTGRES_PASSWORD=$(gen_password)
 
         # 2.5.2 Write passwords to .env
-        sed -i "s|^#\?\s*POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$POSTGRES_PASSWORD|"                  "$ENV_FILE"
-        sed -i "s|^#\?\s*POSTGRES_REPLICA_PASSWORD=.*|POSTGRES_REPLICA_PASSWORD=$POSTGRES_PASSWORD|"  "$ENV_FILE"
-        sed -i "s|^#\?\s*REDIS_PASSWORD=.*|REDIS_PASSWORD=$REDIS_PASSWORD|"                           "$ENV_FILE"
-        sed -i "s|^#\?\s*RABBITMQ_PASSWORD=.*|RABBITMQ_PASSWORD=$RABBITMQ_PASSWORD|"                  "$ENV_FILE"
-        sed -i "s|^#\?\s*FILE_SEAWEEDFS_S3_ACCESS_KEY=.*|FILE_SEAWEEDFS_S3_ACCESS_KEY=$SEAWEEDFS_ACCESS_KEY|" "$ENV_FILE"
-        sed -i "s|^#\?\s*FILE_SEAWEEDFS_S3_SECRET_KEY=.*|FILE_SEAWEEDFS_S3_SECRET_KEY=$SEAWEEDFS_SECRET_KEY|" "$ENV_FILE"
-        sed -i "s|^#\?\s*FILE_POSTGRES_PASSWORD=.*|FILE_POSTGRES_PASSWORD=$FILE_POSTGRES_PASSWORD|"   "$ENV_FILE"
+        set_env_var POSTGRES_PASSWORD            "$POSTGRES_PASSWORD"
+        set_env_var POSTGRES_REPLICA_PASSWORD    "$POSTGRES_PASSWORD"
+        set_env_var REDIS_PASSWORD               "$REDIS_PASSWORD"
+        set_env_var RABBITMQ_PASSWORD            "$RABBITMQ_PASSWORD"
+        set_env_var FILE_SEAWEEDFS_S3_ACCESS_KEY "$SEAWEEDFS_ACCESS_KEY"
+        set_env_var FILE_SEAWEEDFS_S3_SECRET_KEY "$SEAWEEDFS_SECRET_KEY"
+        set_env_var FILE_POSTGRES_PASSWORD       "$FILE_POSTGRES_PASSWORD"
 
     fi
 
@@ -306,12 +240,12 @@ if [ ! -f ".env" ]; then
         # 2.6.2 Write SSL to .env
         _ssl_value="no"
         [ "$SSL" = true ] && _ssl_value="yes"
-        sed -i "s|^#\?\s*SSL=.*|SSL=$_ssl_value|" "$ENV_FILE"
+        set_env_var SSL "$_ssl_value"
 
         # 2.6.3 Write $CERTBOT_ENABLE to .env
         _certbot_enable_value="no"
         [ "$CERTBOT_ENABLE" = true ] && _certbot_enable_value="yes"
-        sed -i "s|^#\?\s*CERTBOT_ENABLE=.*|CERTBOT_ENABLE=$_certbot_enable_value|" "$ENV_FILE"
+        set_env_var CERTBOT_ENABLE "$_certbot_enable_value"
 
     fi
 
@@ -331,7 +265,7 @@ if [ ! -f ".env" ]; then
         print_info "Let's Encrypt certificate will be registered to: $CERTBOT_EMAIL"
 
         # 2.7.1  Write $CERTBOT_EMAIL to .env
-        sed -i "s|^#\?\s*CERTBOT_EMAIL=.*|CERTBOT_EMAIL=$CERTBOT_EMAIL|" "$ENV_FILE"
+        set_env_var CERTBOT_EMAIL "$CERTBOT_EMAIL"
     fi
 
     # 2.8 Set Nginx conf template
@@ -342,7 +276,7 @@ if [ ! -f ".env" ]; then
     else
         NGINX_CONF_TEMPLATE=./nginx/templates/
     fi
-    sed -i "s|^#\?\s*NGINX_CONF_TEMPLATE=.*|NGINX_CONF_TEMPLATE=$NGINX_CONF_TEMPLATE|" "$ENV_FILE"
+    set_env_var NGINX_CONF_TEMPLATE "$NGINX_CONF_TEMPLATE"
 
     echo ""
     print_info "Setup completed"
@@ -354,10 +288,10 @@ if [ ! -f ".env" ]; then
     [ "$CERTBOT_ENABLE" = true ] && WS_PROTOCOL=wss
 
     # 2.10 Write addresses and URLs to .env
-    sed -i "s|^#\?\s*SERVER_ADDRESS=.*|SERVER_ADDRESS=$SERVER_ADDRESS|"                   "$ENV_FILE"
-    sed -i "s|^#\?\s*BACKEND_URL=.*|BACKEND_URL=$HTTP_PROTOCOL://$SERVER_ADDRESS:8001|"   "$ENV_FILE"
-    sed -i "s|^#\?\s*FRONTEND_URL=.*|FRONTEND_URL=$HTTP_PROTOCOL://$SERVER_ADDRESS|"      "$ENV_FILE"
-    sed -i "s|^#\?\s*WSS_URL=.*|WSS_URL=$WS_PROTOCOL://$SERVER_ADDRESS:8001|"             "$ENV_FILE"
+    set_env_var SERVER_ADDRESS "$SERVER_ADDRESS"
+    set_env_var BACKEND_URL    "$HTTP_PROTOCOL://$SERVER_ADDRESS:8001"
+    set_env_var FRONTEND_URL   "$HTTP_PROTOCOL://$SERVER_ADDRESS"
+    set_env_var WSS_URL        "$WS_PROTOCOL://$SERVER_ADDRESS:8001"
 
     # 2.11 Write forms url to .env
     if [ -n "$FORM_DOMAIN" ]; then
@@ -365,14 +299,14 @@ if [ ! -f ".env" ]; then
     else
         FORMS_URL="$HTTP_PROTOCOL://$SERVER_ADDRESS/forms"
     fi
-    sed -i "s|^#\?\s*FORMS_URL=.*|FORMS_URL=$FORMS_URL|"  "$ENV_FILE"
+    set_env_var FORMS_URL "$FORMS_URL"
 
     # 2.11.1 Write file service URLs to .env
-    sed -i "s|^#\?\s*FILE_SERVICE_URL=.*|FILE_SERVICE_URL=$HTTP_PROTOCOL://$SERVER_ADDRESS/files|"     "$ENV_FILE"
-    sed -i "s|^#\?\s*FILE_FASTAPI_BASE_URL=.*|FILE_FASTAPI_BASE_URL=$HTTP_PROTOCOL://$SERVER_ADDRESS/files|" "$ENV_FILE"
+    set_env_var FILE_SERVICE_URL      "$HTTP_PROTOCOL://$SERVER_ADDRESS/files"
+    set_env_var FILE_FASTAPI_BASE_URL "$HTTP_PROTOCOL://$SERVER_ADDRESS/files"
 
     # 2.12 Mark setup as complete
-    sed -i "/^SETUP_INCOMPLETE=/d" "$ENV_FILE"
+    delete_env_var SETUP_INCOMPLETE
 
 fi
 
@@ -556,8 +490,8 @@ fi
 # 2.9 Write SeaweedFS S3 config (only on first setup, same guard as passwords)
 # We generate this file directly because seaweedfs-filer does not natively support env variables for S3 credentials
 if [ "$ENV_FILE_CREATED" = true ]; then
-    S3_AK=$(grep '^FILE_SEAWEEDFS_S3_ACCESS_KEY=' "$ENV_FILE" | cut -d '=' -f2)
-    S3_SK=$(grep '^FILE_SEAWEEDFS_S3_SECRET_KEY=' "$ENV_FILE" | cut -d '=' -f2)
+    S3_AK=$(read_env_value FILE_SEAWEEDFS_S3_ACCESS_KEY)
+    S3_SK=$(read_env_value FILE_SEAWEEDFS_S3_SECRET_KEY)
 
     cat <<EOF > ./storage/seaweedfs/s3.json
 {
@@ -620,12 +554,16 @@ echo ""
 
 echo "Starting Docker containers..."
 
-if [ -n "$COMPOSE_TAG" ]; then
-    output=$(TAG="$COMPOSE_TAG" docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1)
-else
-    output=$(docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1)
-fi
-if [ $? -eq 0 ]; then
+compose_up() {
+    if [ -n "$COMPOSE_TAG" ]; then
+        TAG="$COMPOSE_TAG" docker compose "${COMPOSE_ARGS[@]}" up -d
+    else
+        docker compose "${COMPOSE_ARGS[@]}" up -d
+    fi
+}
+
+# inside an `if` condition set -e does not apply, so a failure reaches the else branch
+if output=$(compose_up 2>&1); then
   print_info "Done"
 else
   print_error "$output"
@@ -637,8 +575,8 @@ fi
 # =============================================================================
 
 # Read FRONTEND_URL from .env if not already set (e.g. on repeated runs)
-if [ -z "$FRONTEND_URL" ] && [ -f ".env" ]; then
-    FRONTEND_URL=$(grep -E '^FRONTEND_URL=' .env | cut -d'=' -f2-)
+if [ -z "$FRONTEND_URL" ] && [ -f "$ENV_FILE" ]; then
+    FRONTEND_URL=$(read_env_value FRONTEND_URL)
 fi
 
 echo ""
