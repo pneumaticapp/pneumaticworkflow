@@ -94,6 +94,7 @@ class WorkflowActionService:
         self.is_superuser = is_superuser
         self.auth_type = auth_type
         self.sync = sync
+        self._active_tasks_ids = set()
 
     @staticmethod
     def _get_incompleted_performers_users(
@@ -604,6 +605,7 @@ class WorkflowActionService:
             date_started=timezone.now(),
             force_save=True,
         )
+        self._active_tasks_ids.add(task.id)
         task_service.set_due_date_from_template()
         performers_qst = (
             TaskPerformer.objects
@@ -725,6 +727,19 @@ class WorkflowActionService:
             workflow_id=self.workflow.id,
         )
 
+    def _active_descendant_exist(
+        self,
+        task: Task,
+    ) -> bool:
+
+        """ Return True if any task after the passed one is active
+            or delayed, except the tasks the workflow is returned from """
+
+        return self.workflow.tasks.filter(
+            parents__contains=[task.api_name],
+            id__in=self._active_tasks_ids,
+        ).exists()
+
     def _start_prev_tasks(
         self,
         child_task: Task,
@@ -733,12 +748,13 @@ class WorkflowActionService:
         """ Run condition actions of the parent tasks in return mode """
 
         for task in self._get_parent_tasks(child_task):
-            action_method, _ = self.execute_conditions(task)
-            if action_method:
-                action_method(
-                    task=task,
-                    is_returned=True,
-                )
+            if not self._active_descendant_exist(task):
+                action_method, _ = self.execute_conditions(task)
+                if action_method:
+                    action_method(
+                        task=task,
+                        is_returned=True,
+                    )
 
     def _start_next_tasks(
         self,
@@ -806,6 +822,7 @@ class WorkflowActionService:
         task.save(update_fields=['status'])
         delay.start_date = timezone.now()
         delay.save(update_fields=['start_date'])
+        self._active_tasks_ids.add(task.id)
         WorkflowEventService.task_delay_event(
             user=self.user,
             task=task,
@@ -1525,12 +1542,34 @@ class WorkflowActionService:
             self.workflow.date_completed = None
             self.workflow.status = WorkflowStatus.RUNNING
             self.workflow.save(update_fields=['status', 'date_completed'])
-
+        self._active_tasks_ids = set(
+            self.workflow.tasks
+            .filter(status__in=(TaskStatus.ACTIVE, TaskStatus.DELAYED))
+            .exclude(id__in=[task.id for task in revert_from_tasks])
+            .values_list('id', flat=True),
+        )
+        skip_actions = []
         for revert_to_task in revert_to_tasks:
             action_method, by_condition = self.execute_conditions(
                 revert_to_task,
             )
-            if action_method:
+            if action_method is None:
+                continue
+            if action_method.__name__ == ConditionAction.SKIP_TASK:
+                skip_actions.append(
+                    (action_method, revert_to_task, by_condition),
+                )
+                continue
+            action_method(
+                task=revert_to_task,
+                is_returned=True,
+                by_condition=by_condition,
+            )
+
+        if skip_actions:
+            # Run skip task chains at the end,
+            # as these chains can activate tasks that have active descendants.
+            for action_method, revert_to_task, by_condition in skip_actions:
                 action_method(
                     task=revert_to_task,
                     is_returned=True,
