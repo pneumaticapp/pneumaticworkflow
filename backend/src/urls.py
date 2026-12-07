@@ -53,6 +53,7 @@ router.register(
     'webhooks/events',
     WebHookEventViewSet, basename='webhooks-events',
 )
+router.register('tasks', TaskViewSet, basename='tasks-unversioned')
 router.register('v2/tasks', TaskViewSet, basename='tasks')
 router.register('v2/tasks/checklists', CheckListViewSet, basename='cl')
 router.register('tenants', TenantsViewSet, basename='tenants')
@@ -88,6 +89,7 @@ urlpatterns = [
     path('reports/', include('src.reports.urls')),
 
     # Using by Zapier
+    path('tasks', TasksListView.as_view()),
     path('v3/tasks', TasksListView.as_view()),
 
     path('templates/', include('src.processes.urls.templates')),

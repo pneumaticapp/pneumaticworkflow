@@ -144,6 +144,7 @@ UserModel = get_user_model()
     get=extend_schema(
         tags=['Tasks'],
         summary='List your tasks',
+        deprecated=True,
         description=(
             'Returns a list of tasks assigned to you or your team. '
             'Use filters to find specific tasks.\n\n'
@@ -370,6 +371,7 @@ class TaskViewSet(
     @extend_schema(
         tags=['Tasks'],
         summary='Get task',
+        deprecated=True,
         description=ACCESS_TASK_RETRIEVE,
         responses={
             200: TaskSerializer,
