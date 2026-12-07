@@ -386,6 +386,7 @@ export function FilterSelect<
           )}
           modifiers={{ preventOverflow: { boundariesElement: 'window' } }}
           positionFixed={positionFixed}
+          container={positionFixed ? 'body' : undefined}
         >
           {renderSearchInput()}
           <ScrollBar
