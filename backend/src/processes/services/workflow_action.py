@@ -39,7 +39,10 @@ from src.processes.models.workflows.task import (
 )
 from src.processes.models.workflows.fields import TaskField
 from src.processes.models.workflows.workflow import Workflow
-from src.processes.queries import GetTaskPerformersQuery
+from src.processes.queries import (
+    GetActiveDescendantQuery,
+    GetTaskPerformersQuery,
+)
 from src.storage.utils import reassign_restricted_permissions_for_task
 from src.processes.services import exceptions
 from src.processes.services.condition_check.service import (
@@ -735,10 +738,14 @@ class WorkflowActionService:
         """ Return True if any task after the passed one is active
             or delayed, except the tasks the workflow is returned from """
 
-        return self.workflow.tasks.filter(
-            parents__contains=[task.api_name],
-            id__in=self._active_tasks_ids,
-        ).exists()
+        if not self._active_tasks_ids:
+            return False
+        query = GetActiveDescendantQuery(
+            workflow_id=self.workflow.id,
+            task_api_name=task.api_name,
+            task_ids=self._active_tasks_ids,
+        )
+        return RawSqlExecutor.exists(*query.get_sql())
 
     def _start_prev_tasks(
         self,

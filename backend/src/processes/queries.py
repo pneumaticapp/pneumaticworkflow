@@ -1,7 +1,7 @@
 # ruff: noqa: PLC0415
 from ast import literal_eval
 from datetime import datetime
-from typing import List, Optional, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -2668,4 +2668,52 @@ class GetTaskPerformersQuery(SqlQueryObject):
         ) as users_performers
         {self._get_where()}
         ORDER BY id
+        """, self.params
+
+
+class GetActiveDescendantQuery(SqlQueryObject):
+
+    """ Find any task among the passed ids that is a descendant
+        of the passed task (by "parents") in the workflow.
+
+        Returns a row only if such task exists """
+
+    def __init__(
+        self,
+        workflow_id: int,
+        task_api_name: str,
+        task_ids: Iterable[int],
+    ):
+        self.task_ids = tuple(task_ids)
+        self.params = {
+            'workflow_id': workflow_id,
+            'task_api_name': task_api_name,
+        }
+
+    def get_sql(self) -> Tuple[str, dict]:
+        task_ids, task_ids_params = self._to_sql_list(
+            self.task_ids,
+            prefix='task_id',
+        )
+        self.params.update(task_ids_params)
+        return f"""
+            WITH RECURSIVE descendants AS (
+              SELECT pt.id, pt.api_name
+              FROM processes_task pt
+              WHERE pt.workflow_id = %(workflow_id)s
+                AND pt.is_deleted IS FALSE
+                AND %(task_api_name)s = ANY(pt.parents)
+
+              UNION
+
+              SELECT pt.id, pt.api_name
+              FROM processes_task pt
+              JOIN descendants d ON d.api_name = ANY(pt.parents)
+              WHERE pt.workflow_id = %(workflow_id)s
+                AND pt.is_deleted IS FALSE
+            )
+            SELECT 1
+            FROM descendants
+            WHERE id IN {task_ids}
+            LIMIT 1
         """, self.params

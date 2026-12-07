@@ -8475,7 +8475,7 @@ def test__return_workflow_to_task__has_action_method__call_action(mocker):
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     revert_to_task = workflow.tasks.get(number=1)
-    action_mock = mocker.Mock()
+    action_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
     execute_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
