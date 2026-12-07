@@ -27,14 +27,12 @@ import { Avatar, FilterSelect } from '../../components/UI';
 import { PerformerFilterIcon } from '../../components/icons';
 import { ERenderPlaceholderType, getRenderPlaceholder } from './utils';
 import { canFilterByTemplateStep } from '../../utils/workflows/filters';
-import { useCheckDevice } from '../../hooks/useCheckDevice';
 
 import styles from './WorkflowsLayout.css';
 
 export function PerformerFilterSelect() {
   const { formatMessage } = useIntl();
   const dispatch = useDispatch();
-  const { isMobile } = useCheckDevice();
 
   const performersGroupIdsFilter = useSelector(getWorkflowPerformersGroupsIdsFilter);
   const performersIdsFilter = useSelector(getWorkflowPerformersIdsFilter);
@@ -144,7 +142,7 @@ export function PerformerFilterSelect() {
         }
         containerClassname={styles['filter-container']}
         arrowClassName={styles['header-filter__arrow']}
-        positionFixed={isMobile}
+        positionFixed={true}
       />
     </div>
   );

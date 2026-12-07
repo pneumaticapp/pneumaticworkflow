@@ -319,7 +319,11 @@ export function FilterSelect<
   };
 
   return (
-    <OutsideClickHandler disabled={!isDropdownOpen} onOutsideClick={handleToggleDropdown}>
+    <OutsideClickHandler
+      disabled={!isDropdownOpen}
+      onOutsideClick={handleToggleDropdown}
+      ignoredClasses={[styles['dropdown-menu']]}
+    >
       <Dropdown
         className={classnames(
           'dropdown-menu-right dropdown',
@@ -386,6 +390,7 @@ export function FilterSelect<
           )}
           modifiers={{ preventOverflow: { boundariesElement: 'window' } }}
           positionFixed={positionFixed}
+          container={positionFixed ? 'body' : undefined}
         >
           {renderSearchInput()}
           <ScrollBar

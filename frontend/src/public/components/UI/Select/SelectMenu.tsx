@@ -92,6 +92,7 @@ export const SelectMenu = <T extends string>({
           positionFixed && styles['dropdown-menu__position-fixed--select-menu'],
         )}
         positionFixed={positionFixed}
+        container={positionFixed ? 'body' : undefined}
       >
         {(values as T[]).map((value) => {
           if (hideSelectedOption && value === activeValue) {

@@ -8,4 +8,5 @@ export interface IOutsideClickHandlerProperties {
   disabled?: boolean;
   useCapture?: boolean;
   display?: OutsideClickHandlerDisplay;
+  ignoredClasses?: string[];
 }
