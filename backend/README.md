@@ -1,6 +1,6 @@
 # Pneumatic backend
 
-### Configuration
+### Developer Configuration
 Create a file ".env" with the following values in "backend" directory:
 ```shell
 BACKEND_URL=http://localhost:8001

@@ -23,7 +23,7 @@ UserModel = get_user_model()
         summary='List public form account users',
         description=with_access_text(
             'Lists users on the account identified by the public/embedded '
-            'template token. Use X-Public-Authorization: Token <token>. '
+            'template token. Use `X-Public-Authorization: Token <token>`. '
             'Order by first_name, last_name or status; prefix with - to '
             'reverse a field. Default ordering is last_name. '
             + LIMIT_OFFSET_LEGACY_NOTE,

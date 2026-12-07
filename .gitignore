@@ -1,10 +1,11 @@
 .idea
-.env
+*.env
 postgres
 redis
 rabbitmq
 file-postgres
 seaweedfs
+otel-queue
 nginx/logs
 nginx/keys
 nginx/config/nginx.conf
@@ -12,6 +13,7 @@ firebase-push.json
 plan.md
 GEMINI.md
 celerybeat.pid
+.python-version
 
 # Playwright / E2E
 frontend/e2e

@@ -10,47 +10,33 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
 # Prevent environment variable injection: unset all variables that are later
-# written into .env via sed. Values must be entered interactively or generated
+# written into .env. Values must be entered interactively or generated
 # by this script — never inherited from the caller's environment.
 unset SERVER_ADDRESS
 unset DJANGO_SECRET_KEY
+unset MCP_SECRET
 unset POSTGRES_PASSWORD REDIS_PASSWORD RABBITMQ_PASSWORD
 unset CERTBOT_ENABLE CERTBOT_EMAIL NGINX_CONF_TEMPLATE
 unset FORM_DOMAIN
 unset GIT_BRANCH
-unset LOGS_BACKEND
+unset LOGS_ENABLE LOGS_BACKEND
+unset LOGS_OTLP_EXPORT_ENDPOINT LOGS_OTLP_EXPORT_AUTH
+unset LOGS_ELASTICSEARCH_URL LOGS_ELASTICSEARCH_API_KEY LOGS_ELASTICSEARCH_USER LOGS_ELASTICSEARCH_PASSWORD
+unset MCP_ENABLE
+# Compose prefers COMPOSE_PROFILES from the environment over .env; .env must be the only source
+unset COMPOSE_PROFILES
 
-RED='\033[0;31m'
-ORANGE='\033[0;33m'
-GREEN='\033[0;32m'
-NC='\033[0m'
-
-print_error()   { echo -e "${RED}$1${NC}"; }
-print_warning() { echo -e "${ORANGE}$1${NC}"; }
-print_info()    { echo -e "${GREEN}$1${NC}"; }
-
-gen_password() {
-    openssl rand -base64 "${1:-32}" | tr -d "=+/" | cut -c1-"${2:-25}"
-}
-
-set_env_var() {
-    local name="$1" value="$2"
-    if grep -qE "^#?\s*${name}=" "$ENV_FILE"; then
-        sed -i "s|^#\?\s*${name}=.*|${name}=${value}|" "$ENV_FILE"
-    else
-        [ -z "$(tail -c1 "$ENV_FILE")" ] || echo "" >> "$ENV_FILE"
-        echo "${name}=${value}" >> "$ENV_FILE"
+INCLUDES_DIR="$SCRIPT_DIR/scripts/includes"
+for _include in output.sh env.sh prompt.sh; do
+    if [ ! -f "$INCLUDES_DIR/$_include" ]; then
+        echo "Missing $INCLUDES_DIR/$_include: run start.sh from a full checkout of the repository." >&2
+        exit 1
     fi
-}
+    # shellcheck source=/dev/null
+    . "$INCLUDES_DIR/$_include"
+done
 
-strip_invisible() {
-    local s
-    # Remove ANSI/VT escape sequences (e.g. bracket paste mode: \e[200~ ... \e[201~)
-    s=$(printf '%s' "$1" | sed 's/\x1b\[[0-9;?]*[A-Za-z~]//g')
-    # Remove leading and trailing whitespace and control characters (CR, BOM, etc.)
-    s=$(printf '%s' "$s" | LC_ALL=C sed 's/^[[:space:][:cntrl:]]*//; s/[[:space:][:cntrl:]]*$//')
-    printf '%s' "$s"
-}
+ENV_FILE="./.env"
 
 echo ""
 echo -e "${ORANGE}"
@@ -96,9 +82,9 @@ GIT_BRANCH=$(git -C "$SCRIPT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || ech
 # 1. Configuration status checks
 # =============================================================================
 
-if [ -f ".env" ]; then
+if [ -f "$ENV_FILE" ]; then
 
-    if grep -q "^SETUP_INCOMPLETE=yes" ".env"; then
+    if [ "$(read_env_value SETUP_INCOMPLETE)" = yes ]; then
 
         # 1.1 Setup was interrupted
         print_error "Previous setup was interrupted. The .env file is incomplete."
@@ -109,7 +95,7 @@ if [ -f ".env" ]; then
         INCOMPLETE_CHOICE=$(strip_invisible "$INCOMPLETE_CHOICE")
         case "$INCOMPLETE_CHOICE" in
             1)
-                rm ".env"
+                rm "$ENV_FILE"
                 print_info "Restarting setup..."
                 exec bash "$0"
                 ;;
@@ -134,24 +120,22 @@ fi
 # =============================================================================
 
 ENV_FILE_CREATED=false
-ENV_FILE="./.env"
 
-if [ ! -f ".env" ]; then
+if [ ! -f "$ENV_FILE" ]; then
 
     # 2.1 Create new .env file from default
     DEFAULT_ENV="./default.env"
     NGINX_CONF_TEMPLATE=./nginx/templates/
 
     cp "$DEFAULT_ENV" "$ENV_FILE"
-    echo "" >> "$ENV_FILE"
-    echo "SETUP_INCOMPLETE=yes" >> "$ENV_FILE"
+    set_env_var SETUP_INCOMPLETE yes
     ENV_FILE_CREATED=true
     print_info "Project configuration started"
     echo ""
 
     # 2.2 Create DJANGO_SECRET_KEY
     DJANGO_SECRET_KEY=$(cat /dev/urandom | tr -dc 'abcdefghijklmnopqrstuvwxyz0123456789!@%^*()_=+' | head -c 50)
-    sed -i "s|^#\?\s*DJANGO_SECRET_KEY=.*|DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY|"                  "$ENV_FILE"
+    set_env_var DJANGO_SECRET_KEY "$DJANGO_SECRET_KEY"
 
     # 2.3 Prompt server address
     DOMAIN_PATTERN='^([a-zA-Z0-9][a-zA-Z0-9-]*\.)+[a-zA-Z]{2,}$'
@@ -209,7 +193,7 @@ if [ ! -f ".env" ]; then
                 ;;
         esac
         if [ -n "$FORM_DOMAIN" ]; then
-            sed -i "s|^#\?\s*FORM_DOMAIN=.*|FORM_DOMAIN=$FORM_DOMAIN|" "$ENV_FILE"
+            set_env_var FORM_DOMAIN "$FORM_DOMAIN"
         fi
     fi
 
@@ -225,13 +209,13 @@ if [ ! -f ".env" ]; then
         FILE_POSTGRES_PASSWORD=$(gen_password)
 
         # 2.5.2 Write passwords to .env
-        sed -i "s|^#\?\s*POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$POSTGRES_PASSWORD|"                  "$ENV_FILE"
-        sed -i "s|^#\?\s*POSTGRES_REPLICA_PASSWORD=.*|POSTGRES_REPLICA_PASSWORD=$POSTGRES_PASSWORD|"  "$ENV_FILE"
-        sed -i "s|^#\?\s*REDIS_PASSWORD=.*|REDIS_PASSWORD=$REDIS_PASSWORD|"                           "$ENV_FILE"
-        sed -i "s|^#\?\s*RABBITMQ_PASSWORD=.*|RABBITMQ_PASSWORD=$RABBITMQ_PASSWORD|"                  "$ENV_FILE"
-        sed -i "s|^#\?\s*FILE_SEAWEEDFS_S3_ACCESS_KEY=.*|FILE_SEAWEEDFS_S3_ACCESS_KEY=$SEAWEEDFS_ACCESS_KEY|" "$ENV_FILE"
-        sed -i "s|^#\?\s*FILE_SEAWEEDFS_S3_SECRET_KEY=.*|FILE_SEAWEEDFS_S3_SECRET_KEY=$SEAWEEDFS_SECRET_KEY|" "$ENV_FILE"
-        sed -i "s|^#\?\s*FILE_POSTGRES_PASSWORD=.*|FILE_POSTGRES_PASSWORD=$FILE_POSTGRES_PASSWORD|"   "$ENV_FILE"
+        set_env_var POSTGRES_PASSWORD            "$POSTGRES_PASSWORD"
+        set_env_var POSTGRES_REPLICA_PASSWORD    "$POSTGRES_PASSWORD"
+        set_env_var REDIS_PASSWORD               "$REDIS_PASSWORD"
+        set_env_var RABBITMQ_PASSWORD            "$RABBITMQ_PASSWORD"
+        set_env_var FILE_SEAWEEDFS_S3_ACCESS_KEY "$SEAWEEDFS_ACCESS_KEY"
+        set_env_var FILE_SEAWEEDFS_S3_SECRET_KEY "$SEAWEEDFS_SECRET_KEY"
+        set_env_var FILE_POSTGRES_PASSWORD       "$FILE_POSTGRES_PASSWORD"
 
     fi
 
@@ -256,12 +240,12 @@ if [ ! -f ".env" ]; then
         # 2.6.2 Write SSL to .env
         _ssl_value="no"
         [ "$SSL" = true ] && _ssl_value="yes"
-        sed -i "s|^#\?\s*SSL=.*|SSL=$_ssl_value|" "$ENV_FILE"
+        set_env_var SSL "$_ssl_value"
 
         # 2.6.3 Write $CERTBOT_ENABLE to .env
         _certbot_enable_value="no"
         [ "$CERTBOT_ENABLE" = true ] && _certbot_enable_value="yes"
-        sed -i "s|^#\?\s*CERTBOT_ENABLE=.*|CERTBOT_ENABLE=$_certbot_enable_value|" "$ENV_FILE"
+        set_env_var CERTBOT_ENABLE "$_certbot_enable_value"
 
     fi
 
@@ -281,7 +265,7 @@ if [ ! -f ".env" ]; then
         print_info "Let's Encrypt certificate will be registered to: $CERTBOT_EMAIL"
 
         # 2.7.1  Write $CERTBOT_EMAIL to .env
-        sed -i "s|^#\?\s*CERTBOT_EMAIL=.*|CERTBOT_EMAIL=$CERTBOT_EMAIL|" "$ENV_FILE"
+        set_env_var CERTBOT_EMAIL "$CERTBOT_EMAIL"
     fi
 
     # 2.8 Set Nginx conf template
@@ -292,7 +276,7 @@ if [ ! -f ".env" ]; then
     else
         NGINX_CONF_TEMPLATE=./nginx/templates/
     fi
-    sed -i "s|^#\?\s*NGINX_CONF_TEMPLATE=.*|NGINX_CONF_TEMPLATE=$NGINX_CONF_TEMPLATE|" "$ENV_FILE"
+    set_env_var NGINX_CONF_TEMPLATE "$NGINX_CONF_TEMPLATE"
 
     echo ""
     print_info "Setup completed"
@@ -304,10 +288,10 @@ if [ ! -f ".env" ]; then
     [ "$CERTBOT_ENABLE" = true ] && WS_PROTOCOL=wss
 
     # 2.10 Write addresses and URLs to .env
-    sed -i "s|^#\?\s*SERVER_ADDRESS=.*|SERVER_ADDRESS=$SERVER_ADDRESS|"                   "$ENV_FILE"
-    sed -i "s|^#\?\s*BACKEND_URL=.*|BACKEND_URL=$HTTP_PROTOCOL://$SERVER_ADDRESS:8001|"   "$ENV_FILE"
-    sed -i "s|^#\?\s*FRONTEND_URL=.*|FRONTEND_URL=$HTTP_PROTOCOL://$SERVER_ADDRESS|"      "$ENV_FILE"
-    sed -i "s|^#\?\s*WSS_URL=.*|WSS_URL=$WS_PROTOCOL://$SERVER_ADDRESS:8001|"             "$ENV_FILE"
+    set_env_var SERVER_ADDRESS "$SERVER_ADDRESS"
+    set_env_var BACKEND_URL    "$HTTP_PROTOCOL://$SERVER_ADDRESS:8001"
+    set_env_var FRONTEND_URL   "$HTTP_PROTOCOL://$SERVER_ADDRESS"
+    set_env_var WSS_URL        "$WS_PROTOCOL://$SERVER_ADDRESS:8001"
 
     # 2.11 Write forms url to .env
     if [ -n "$FORM_DOMAIN" ]; then
@@ -315,20 +299,223 @@ if [ ! -f ".env" ]; then
     else
         FORMS_URL="$HTTP_PROTOCOL://$SERVER_ADDRESS/forms"
     fi
-    sed -i "s|^#\?\s*FORMS_URL=.*|FORMS_URL=$FORMS_URL|"  "$ENV_FILE"
+    set_env_var FORMS_URL "$FORMS_URL"
 
     # 2.11.1 Write file service URLs to .env
-    sed -i "s|^#\?\s*FILE_SERVICE_URL=.*|FILE_SERVICE_URL=$HTTP_PROTOCOL://$SERVER_ADDRESS/files|"     "$ENV_FILE"
-    sed -i "s|^#\?\s*FILE_FASTAPI_BASE_URL=.*|FILE_FASTAPI_BASE_URL=$HTTP_PROTOCOL://$SERVER_ADDRESS/files|" "$ENV_FILE"
+    set_env_var FILE_SERVICE_URL      "$HTTP_PROTOCOL://$SERVER_ADDRESS/files"
+    set_env_var FILE_FASTAPI_BASE_URL "$HTTP_PROTOCOL://$SERVER_ADDRESS/files"
 
     # 2.12 Mark setup as complete
-    sed -i "/^SETUP_INCOMPLETE=/d" "$ENV_FILE"
+    delete_env_var SETUP_INCOMPLETE
 
 fi
 
 # =============================================================================
 # 3. Start Docker containers
 # =============================================================================
+
+# 3.1.0 Optional modules: compose profiles are derived from LOGS_ENABLE,
+# LOGS_BACKEND and MCP_ENABLE and written to COMPOSE_PROFILES of .env,
+# so `docker compose up` needs no --profile flags.
+_docker_profiles=()
+_profiles_changed=false
+
+# 3.1.1 Logging dialog (yes = enabled, no = declined, empty = not decided yet)
+_logs_enable=$(read_env_value LOGS_ENABLE)
+_logs_backend=$(read_env_value LOGS_BACKEND)
+_logs_updates=()
+
+if [ -z "$_logs_enable" ] && [ -n "$_logs_backend" ]; then
+    # Installation configured before LOGS_ENABLE existed
+    _logs_enable=yes
+    _logs_updates+=("LOGS_ENABLE=yes")
+    _profiles_changed=true
+elif [ -z "$_logs_enable" ]; then
+    _profiles_changed=true
+    echo ""
+    if ask_yes_no "Enable the audit journal (logging)? You will need to enter the receiver's details."; then
+        _logs_enable=yes
+        echo "Select the receiver backend:"
+        echo "  1. OTLP"
+        echo "  2. Elasticsearch"
+        while true; do
+            prompt_value _logs_backend_choice "Enter number (1-2): "
+            case "$_logs_backend_choice" in
+                1) _logs_backend=otlp;          break ;;
+                2) _logs_backend=elasticsearch; break ;;
+                *) print_error "Please enter 1 or 2." ;;
+            esac
+        done
+
+        if [ "$_logs_backend" = otlp ]; then
+            prompt_value _logs_otlp_endpoint "Enter the OTLP/HTTP receiver URL: "
+            prompt_value _logs_otlp_auth "Enter the authorization header value, e.g. \"Bearer <token>\". Leave empty if the receiver has no authentication (Loki of logging/grafana): "
+            _logs_updates+=(
+                "LOGS_ENABLE=yes"
+                "LOGS_BACKEND=otlp"
+                "LOGS_OTLP_EXPORT_ENDPOINT=$_logs_otlp_endpoint"
+                "LOGS_OTLP_EXPORT_AUTH=$_logs_otlp_auth"
+            )
+
+            print_warning "Logging: OTLP mode. Only the OpenTelemetry collector runs on this machine."
+            print_warning "Until the receiver is reachable, events wait in the Redis buffer; once it is full"
+            print_warning "the oldest events are dropped. See logging/README.md"
+        else
+            print_warning "Elasticsearch mode needs the store address (LOGS_ELASTICSEARCH_URL) and collector"
+            print_warning "credentials: an API key (LOGS_ELASTICSEARCH_API_KEY) or a login and password."
+            while true; do
+                prompt_value _logs_es_url "Enter the Elasticsearch URL (LOGS_ELASTICSEARCH_URL, e.g. https://es.example.internal:9200): "
+                [[ "$_logs_es_url" =~ ^https:// ]] && break
+                print_error "The URL must start with https://"
+            done
+
+            echo "Select how the collector authenticates (set one pair, never both):"
+            echo "  1. API key (recommended)"
+            echo "  2. Login and password"
+            while true; do
+                prompt_value _logs_es_auth_choice "Enter number (1-2): "
+                case "$_logs_es_auth_choice" in
+                    1|2) break ;;
+                    *) print_error "Please enter 1 or 2." ;;
+                esac
+            done
+
+            _logs_es_api_key=""
+            _logs_es_user=""
+            _logs_es_password=""
+            if [ "$_logs_es_auth_choice" = 1 ]; then
+                while [ -z "$_logs_es_api_key" ]; do
+                    prompt_value _logs_es_api_key "Enter the API key (LOGS_ELASTICSEARCH_API_KEY): "
+                    [ -n "$_logs_es_api_key" ] || print_error "The API key cannot be empty."
+                done
+            else
+                while [ -z "$_logs_es_user" ]; do
+                    prompt_value _logs_es_user "Enter the login (LOGS_ELASTICSEARCH_USER): "
+                    [ -n "$_logs_es_user" ] || print_error "The login cannot be empty."
+                done
+                while [ -z "$_logs_es_password" ]; do
+                    prompt_value _logs_es_password "Enter the password (LOGS_ELASTICSEARCH_PASSWORD): "
+                    [ -n "$_logs_es_password" ] || print_error "The password cannot be empty."
+                done
+            fi
+
+            _logs_updates+=(
+                "LOGS_ENABLE=yes"
+                "LOGS_BACKEND=elasticsearch"
+                "LOGS_ELASTICSEARCH_URL=$_logs_es_url"
+                "LOGS_ELASTICSEARCH_API_KEY=$_logs_es_api_key"
+                "LOGS_ELASTICSEARCH_USER=$_logs_es_user"
+                "LOGS_ELASTICSEARCH_PASSWORD=$_logs_es_password"
+            )
+
+            print_info "Logging: Elasticsearch mode. Only the OpenTelemetry collector runs on this machine."
+            print_info "Elasticsearch and Kibana must run on a separate storage server (logging/elasticsearch)."
+            print_info "Undelivered batches are kept on disk in ./otel-queue and survive collector restarts."
+            print_warning "The collector connects to Elasticsearch over HTTPS and must trust its certificate."
+            print_warning "Copy logging/elasticsearch/certs/ca/ca.crt from the storage server to otel-collector/es-ca.crt"
+            print_warning "on this machine. For a publicly trusted certificate, set LOGS_ELASTICSEARCH_CA_FILE= (empty)."
+            print_info "Details: logging/README.md, section \"Elasticsearch + Kibana\""
+        fi
+    else
+        _logs_enable=no
+        _logs_backend=""
+        _logs_updates+=("LOGS_ENABLE=no" "LOGS_BACKEND=")
+    fi
+fi
+
+# 3.1.2 Logging profiles
+if [ "$_logs_enable" = yes ]; then
+    _docker_profiles+=("logs-$_logs_backend")
+fi
+
+# 3.1.3 Write logging values
+if [ ${#_logs_updates[@]} -gt 0 ]; then
+    write_env_vars "${_logs_updates[@]}"
+fi
+
+# 3.1.4 MCP dialog
+_mcp_enable=$(read_env_value MCP_ENABLE)
+_mcp_updates=()
+
+if [ -z "$_mcp_enable" ]; then
+    _profiles_changed=true
+    echo ""
+    if ask_yes_no "Enable the MCP connector?"; then
+        _mcp_enable=yes
+    else
+        _mcp_enable=no
+    fi
+    _mcp_updates+=("MCP_ENABLE=$_mcp_enable")
+fi
+
+if [ "$_mcp_enable" = yes ]; then
+    if [ -z "$(read_env_value MCP_SECRET)" ]; then
+        _mcp_updates+=("MCP_SECRET=$(openssl rand -hex 32)")
+    fi
+    MCP_PUBLIC_ORIGIN=$(read_env_value MCP_PUBLIC_URL)
+    if [ -z "$MCP_PUBLIC_ORIGIN" ]; then
+        MCP_PUBLIC_ORIGIN=$(read_env_value FRONTEND_URL)
+    fi
+    case "$MCP_PUBLIC_ORIGIN" in
+      https://*|http://localhost|http://localhost:*|http://127.0.0.1|http://127.0.0.1:*|"")
+        ;;
+      *)
+        print_warning "The MCP server needs HTTPS outside localhost (PUBLIC_URL=$MCP_PUBLIC_ORIGIN): set MCP_PUBLIC_URL or FRONTEND_URL to an https:// origin"
+        ;;
+    esac
+fi
+
+# 3.1.5 MCP profiles
+if [ "$_mcp_enable" = yes ]; then
+    _docker_profiles+=("mcp")
+fi
+
+# 3.1.6 Write MCP values and COMPOSE_PROFILES
+if [ "$_profiles_changed" = true ]; then
+    _mcp_updates+=("COMPOSE_PROFILES=$(IFS=,; echo "${_docker_profiles[*]}")")
+fi
+if [ ${#_mcp_updates[@]} -gt 0 ]; then
+    write_env_vars "${_mcp_updates[@]}"
+fi
+
+# 3.1.7 Prepare the collector queue directory (owned by the uid of the collector image)
+if [ "$_logs_enable" = yes ] && [ "$_logs_backend" = elasticsearch ]; then
+    mkdir -p ./otel-queue
+    if ! output=$(docker run --rm -v "$SCRIPT_DIR/otel-queue:/q" alpine chown 10001:10001 /q 2>&1); then
+        print_error "$output"
+        exit 1
+    fi
+fi
+
+# 2.9 Write SeaweedFS S3 config (only on first setup, same guard as passwords)
+# We generate this file directly because seaweedfs-filer does not natively support env variables for S3 credentials
+if [ "$ENV_FILE_CREATED" = true ]; then
+    S3_AK=$(read_env_value FILE_SEAWEEDFS_S3_ACCESS_KEY)
+    S3_SK=$(read_env_value FILE_SEAWEEDFS_S3_SECRET_KEY)
+
+    cat <<EOF > ./storage/seaweedfs/s3.json
+{
+  "identities": [
+    {
+      "name": "file-service",
+      "credentials": [
+        {
+          "accessKey": "${S3_AK:-any-secret-key-will-work}",
+          "secretKey": "${S3_SK:-any-secret-key-will-work}"
+        }
+      ],
+      "actions": [
+        "Read",
+        "Write",
+        "List",
+        "Tagging",
+        "Admin"
+      ]
+    }
+  ]
+}
+EOF
+fi
 
 # 3.1 Select docker-compose configuration
 echo ""
@@ -360,77 +547,23 @@ case "$COMPOSE_FILE" in
   3) COMPOSE_LABEL="From sources (Branch: \"$GIT_BRANCH\")"; COMPOSE_ARGS=('-f' 'docker-compose.src.yml'); COMPOSE_TAG=""   ;;
 esac
 
-# 3.1.1 The collector of the audit journal follows LOGS_BACKEND of .env
-# --------------------------------------------------------------------
-# The root compose files declare the collector behind a profile, so it
-# stays down unless .env names a backend. Passing --profile here would
-# otherwise override a COMPOSE_PROFILES line in .env without saying so.
-# The trailing comment of a line like `LOGS_BACKEND=otlp  # the Grafana
-# machine` is cut off first: it is part of the value otherwise.
-LOGS_BACKEND_VALUE=$(
-    grep -E "^\s*LOGS_BACKEND=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | sed 's/#.*//' | tr -d '"'"'"'[:space:]'
-)
-case "$LOGS_BACKEND_VALUE" in
-  "")
-    ;;
-  otlp)
-    COMPOSE_ARGS+=('--profile' 'logs-otlp')
-    print_info "LOGS_BACKEND=otlp: only the collector runs"
-    ;;
-  elasticsearch)
-    COMPOSE_ARGS+=('--profile' 'logs-elasticsearch')
-    print_info "LOGS_BACKEND=elasticsearch: only the collector runs, queue on disk"
-    print_info "First start only: hand the queue volume to the collector, see the Elasticsearch section of default.env"
-    ;;
-  *)
-    print_error "LOGS_BACKEND=$LOGS_BACKEND_VALUE is not one of: otlp, elasticsearch (leave it empty to keep the journal off)"
-    exit 1
-    ;;
-esac
-
 print_info "Selected configuration: $COMPOSE_LABEL"
 echo ""
-
-# 2.9 Write SeaweedFS S3 config (only on first setup, same guard as passwords)
-# We generate this file directly because seaweedfs-filer does not natively support env variables for S3 credentials
-if [ "$ENV_FILE_CREATED" = true ]; then
-    S3_AK=$(grep '^FILE_SEAWEEDFS_S3_ACCESS_KEY=' "$ENV_FILE" | cut -d '=' -f2)
-    S3_SK=$(grep '^FILE_SEAWEEDFS_S3_SECRET_KEY=' "$ENV_FILE" | cut -d '=' -f2)
-
-    cat <<EOF > ./storage/seaweedfs/s3.json
-{
-  "identities": [
-    {
-      "name": "file-service",
-      "credentials": [
-        {
-          "accessKey": "${S3_AK:-any-secret-key-will-work}",
-          "secretKey": "${S3_SK:-any-secret-key-will-work}"
-        }
-      ],
-      "actions": [
-        "Read",
-        "Write",
-        "List",
-        "Tagging",
-        "Admin"
-      ]
-    }
-  ]
-}
-EOF
-fi
 
 # 3.2 Start containers
 
 echo "Starting Docker containers..."
 
-if [ -n "$COMPOSE_TAG" ]; then
-    output=$(TAG="$COMPOSE_TAG" docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1)
-else
-    output=$(docker compose "${COMPOSE_ARGS[@]}" up -d 2>&1)
-fi
-if [ $? -eq 0 ]; then
+compose_up() {
+    if [ -n "$COMPOSE_TAG" ]; then
+        TAG="$COMPOSE_TAG" docker compose "${COMPOSE_ARGS[@]}" up -d
+    else
+        docker compose "${COMPOSE_ARGS[@]}" up -d
+    fi
+}
+
+# inside an `if` condition set -e does not apply, so a failure reaches the else branch
+if output=$(compose_up 2>&1); then
   print_info "Done"
 else
   print_error "$output"
@@ -442,8 +575,8 @@ fi
 # =============================================================================
 
 # Read FRONTEND_URL from .env if not already set (e.g. on repeated runs)
-if [ -z "$FRONTEND_URL" ] && [ -f ".env" ]; then
-    FRONTEND_URL=$(grep -E '^FRONTEND_URL=' .env | cut -d'=' -f2-)
+if [ -z "$FRONTEND_URL" ] && [ -f "$ENV_FILE" ]; then
+    FRONTEND_URL=$(read_env_value FRONTEND_URL)
 fi
 
 echo ""

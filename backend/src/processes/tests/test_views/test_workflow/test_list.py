@@ -102,6 +102,7 @@ def test_list__workflow_data__ok(api_client):
     assert wf_data['legacy_template_name'] == workflow.legacy_template_name
     assert wf_data['is_urgent'] == workflow.is_urgent
     assert wf_data['finalizable'] == workflow.finalizable
+    assert wf_data['starter_can_delete'] is False
     assert wf_data['date_created_tsp'] == (
         workflow.date_created.timestamp()
     )

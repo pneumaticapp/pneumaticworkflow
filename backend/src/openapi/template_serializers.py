@@ -79,6 +79,7 @@ class TemplateDraftSerializer(serializers.Serializer):
     finalizable = UnvalidatedDraftField('a boolean')
     reminder_notification = UnvalidatedDraftField('a boolean')
     completion_notification = UnvalidatedDraftField('a boolean')
+    starter_can_delete = UnvalidatedDraftField('a boolean')
     owners = serializers.ListField(
         child=serializers.DictField(), required=False,
     )

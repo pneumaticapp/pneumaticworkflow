@@ -327,6 +327,10 @@ class Common(Configuration):
             'src.openapi.preprocessing.include_legacy_http_methods',
             'src.openapi.preprocessing.exclude_private_endpoints',
         ],
+        'POSTPROCESSING_HOOKS': [
+            'drf_spectacular.hooks.postprocess_schema_enums',
+            'src.openapi.postprocessing.append_request_examples',
+        ],
         'COMPONENT_SPLIT_REQUEST': True,
         'APPEND_COMPONENTS': {
             'securitySchemes': HEADER_SECURITY_SCHEMES,

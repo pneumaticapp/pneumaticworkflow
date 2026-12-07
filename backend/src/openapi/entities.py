@@ -69,6 +69,11 @@ class PermissionDoc:
     WorkflowOwnerPermission = (
         'Admin/account owner who started the workflow'
     )
+    WorkflowDeletePermission = (
+        'Admin/account owner who owns the workflow; or the workflow '
+        'starter if the template has starter_can_delete enabled and '
+        'no workflow task is completed yet'
+    )
     GuestWorkflowPermission = (
         'Guest user with access to this workflow'
     )
@@ -93,11 +98,12 @@ class PermissionDoc:
         'Admin/account owner who owns the workflow'
     )
     TaskCompletePermission = (
-        'Task performer (user/group) or guest '
-        'assigned to this task'
+        'Account owner, or task performer (user/group) '
+        'or guest assigned to this task'
     )
     TaskRevertPermission = (
-        'Task performer who can revert a completed task'
+        'Account owner or task performer who can '
+        'revert a completed task'
     )
     TaskCommentPermission = (
         'Task member or guest with comment access'
