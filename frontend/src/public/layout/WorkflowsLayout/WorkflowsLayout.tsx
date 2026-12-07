@@ -362,7 +362,7 @@ export function WorkflowsLayoutComponent({
           onChange={setStatusFilter}
           Icon={StatusTitlesIcon}
           withRadio
-          positionFixed={isMobile}
+          positionFixed={true}
         />
         <TaskFilterSelect selectedTemplates={selectedTemplates} />
         <PerformerFilterSelect />
@@ -371,7 +371,7 @@ export function WorkflowsLayoutComponent({
           activeValue={sorting}
           onChange={changeWorkflowsSorting}
           withRadio
-          positionFixed={isMobile}
+          positionFixed={true}
         />
         {areFiltersChanged && (
           <button
