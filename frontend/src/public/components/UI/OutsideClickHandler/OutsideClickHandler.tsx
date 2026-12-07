@@ -7,6 +7,7 @@ export const OutsideClickHandler = ({
   disabled = false,
   useCapture = true,
   display = 'block',
+  ignoredClasses = [],
 }: IOutsideClickHandlerProperties) => {
   const wrapperReference = useRef<HTMLDivElement>(null);
   const onOutsideClickReference = useRef(onOutsideClick);
@@ -19,6 +20,20 @@ export const OutsideClickHandler = ({
 
     let removeMouseUpListener: (() => void) | null = null;
 
+    const isTargetIgnored = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) {
+        return false;
+      }
+      if (ignoredClasses && ignoredClasses.length > 0) {
+        return ignoredClasses.some((cls) => {
+          if (!cls) return false;
+          const selector = cls.startsWith('.') || cls.startsWith('#') ? cls : `.${cls}`;
+          return target.closest(selector) !== null;
+        });
+      }
+      return false;
+    };
+
     const handleMouseUp = (event: MouseEvent) => {
       if (removeMouseUpListener) {
         removeMouseUpListener();
@@ -26,7 +41,9 @@ export const OutsideClickHandler = ({
       }
 
       const wrapperElement = wrapperReference.current;
-      const isDescendant = wrapperElement && event.target instanceof Node && wrapperElement.contains(event.target);
+      const isDescendant = wrapperElement && event.target instanceof Node && (
+        wrapperElement.contains(event.target) || isTargetIgnored(event.target)
+      );
 
       if (!isDescendant) {
         onOutsideClickReference.current(event);
@@ -35,7 +52,9 @@ export const OutsideClickHandler = ({
 
     const handleMouseDown = (event: MouseEvent) => {
       const wrapperElement = wrapperReference.current;
-      const isDescendant = wrapperElement && event.target instanceof Node && wrapperElement.contains(event.target);
+      const isDescendant = wrapperElement && event.target instanceof Node && (
+        wrapperElement.contains(event.target) || isTargetIgnored(event.target)
+      );
 
       if (!isDescendant) {
         if (removeMouseUpListener) {

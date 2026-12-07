@@ -27,6 +27,8 @@
 }
 
 .dropdown-menu__position-fixed {
+  z-index: 1040 !important;
+
   @media (--mobile) {
     max-width: 27.5rem;
   }
