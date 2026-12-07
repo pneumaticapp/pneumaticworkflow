@@ -43,11 +43,3 @@
   color: var(--pneumatic-color-white);
   background: var(--pneumatic-color-link-hover);
 }
-
-.separator-right {
-  border-right: 0.1rem dashed var(--pneumatic-color-link-hover);
-}
-
-.separator-left {
-  border-left: 0.1rem dashed var(--pneumatic-color-link-hover);
-}

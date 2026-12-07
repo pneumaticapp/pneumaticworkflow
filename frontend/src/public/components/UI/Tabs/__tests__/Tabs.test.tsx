@@ -26,45 +26,6 @@ const makeProps = (overrides: Partial<ITabsProps<TTabOption>> = {}): ITabsProps<
 
 const getTabButtons = () => screen.getAllByRole('button');
 
-describe('Tabs — middle tab separator logic', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it('middle tab gets separator-right when first tab is active', () => {
-    render(React.createElement(Tabs, makeProps({ activeValueId: 1 })));
-
-    const buttons = getTabButtons();
-    expect(buttons[1].className).toContain('separator-right');
-    expect(buttons[1].className).not.toContain('separator-left');
-  });
-
-  it('middle tab gets separator-left when third tab is active', () => {
-    render(React.createElement(Tabs, makeProps({ activeValueId: 3 })));
-
-    const buttons = getTabButtons();
-    expect(buttons[1].className).toContain('separator-left');
-    expect(buttons[1].className).not.toContain('separator-right');
-  });
-
-  it('middle tab gets no separator when it is active itself', () => {
-    render(React.createElement(Tabs, makeProps({ activeValueId: 2 })));
-
-    const buttons = getTabButtons();
-    expect(buttons[1].className).not.toContain('separator-left');
-    expect(buttons[1].className).not.toContain('separator-right');
-  });
-
-  it('no separator classes when there are only 2 tabs', () => {
-    render(React.createElement(Tabs, makeProps({ values: TWO_TABS, activeValueId: 1 })));
-
-    const buttons = getTabButtons();
-    buttons.forEach((button) => {
-      expect(button.className).not.toContain('separator');
-    });
-  });
-});
-
 describe('Tabs — active tab and click behavior', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -77,6 +38,24 @@ describe('Tabs — active tab and click behavior', () => {
     expect(buttons[0].className).not.toContain('tab_active');
     expect(buttons[1].className).toContain('tab_active');
     expect(buttons[2].className).not.toContain('tab_active');
+  });
+
+  it('does not apply separator classes to any tab', () => {
+    render(React.createElement(Tabs, makeProps({ activeValueId: 1 })));
+
+    const buttons = getTabButtons();
+    buttons.forEach((button) => {
+      expect(button.className).not.toContain('separator');
+    });
+  });
+
+  it('does not apply separator classes with 2 tabs', () => {
+    render(React.createElement(Tabs, makeProps({ values: TWO_TABS, activeValueId: 1 })));
+
+    const buttons = getTabButtons();
+    buttons.forEach((button) => {
+      expect(button.className).not.toContain('separator');
+    });
   });
 
   it('calls onChange with the clicked tab id', () => {

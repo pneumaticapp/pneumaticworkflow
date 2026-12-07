@@ -42,12 +42,6 @@ export function Tabs<TOption extends TOptionBase>({
       className={classnames(styles['container'], variant === 'pill' && styles['container_pill'], containerClassName)}
     >
       {values.map((value, index) => {
-        let middleTabBorderClass = '';
-        if (values.length === 3 && activeTabIndex !== 1 && index === 1) {
-          if (activeTabIndex === 0) middleTabBorderClass = styles['separator-right'];
-          if (activeTabIndex === 2) middleTabBorderClass = styles['separator-left'];
-        }
-
         return (
           <button
             key={value.id}
@@ -56,7 +50,6 @@ export function Tabs<TOption extends TOptionBase>({
             className={classnames(
               styles['tab'],
               tabClassName,
-              middleTabBorderClass,
               index === activeTabIndex && styles['tab_active'],
               index === activeTabIndex && activeTabClassName,
             )}
