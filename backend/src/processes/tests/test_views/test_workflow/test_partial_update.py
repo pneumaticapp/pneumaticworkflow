@@ -741,6 +741,96 @@ class TestPartialUpdateWorkflow:
         source_field.refresh_from_db()
         assert source_field.value == 'yes'
 
+    def test_partial_update__fieldset_sum_show_hides_field__ok(
+        self,
+        api_client,
+    ):
+
+        """ 5B: Kickoff edit — Show hides a required number field,
+            hidden field excluded from sum, sum passes → 200. """
+
+        # arrange
+        user = create_test_owner()
+        workflow = create_test_workflow(user=user)
+        kickoff = workflow.kickoff_instance
+        trigger_field = TaskField.objects.create(
+            name='Trigger',
+            api_name='trigger-5b-pu',
+            type=FieldType.STRING,
+            value='show',
+            workflow=workflow,
+            kickoff=kickoff,
+            account=user.account,
+        )
+        fieldset = create_test_fieldset(
+            workflow=workflow,
+            kickoff=kickoff,
+            rule_operator=FieldSetRuleOperator.SUM_EQUAL,
+            rule_value='100',
+            api_name='fs-5b-pu',
+        )
+        visible_field = fieldset.fields.first()
+        visible_field.value = '60'
+        visible_field.save(update_fields=['value'])
+        hidden_field = TaskField.objects.create(
+            account=user.account,
+            workflow=workflow,
+            fieldset=fieldset,
+            name='Hidden number',
+            type=FieldType.NUMBER,
+            order=2,
+            api_name='fs-5b-pu-field-2',
+            value='40',
+            is_required=True,
+            is_hidden=False,
+        )
+        ruleset = fieldset.rulesets.first()
+        ruleset.fields.add(visible_field, hidden_field)
+        show_ruleset = FieldRuleSet.objects.create(
+            account=user.account,
+            workflow=workflow,
+            field=hidden_field,
+            name='Show when trigger=show',
+            type=FieldRuleType.SHOW,
+            order=0,
+            api_name='show-5b-pu',
+        )
+        show_or = FieldRuleGroupOr.objects.create(
+            account=user.account,
+            workflow=workflow,
+            ruleset=show_ruleset,
+            api_name='show-or-5b-pu',
+        )
+        FieldRuleGroupAnd.objects.create(
+            account=user.account,
+            workflow=workflow,
+            group_or=show_or,
+            field=trigger_field.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='show',
+            api_name='show-and-5b-pu',
+        )
+        api_client.token_authenticate(user)
+
+        # act — change trigger to 'no' → hidden_field becomes hidden,
+        # sum = visible_field (100) only → passes
+        response = api_client.patch(
+            f'/workflows/{workflow.id}',
+            data={
+                'kickoff': {
+                    trigger_field.api_name: 'no',
+                    visible_field.api_name: 100,
+                },
+            },
+        )
+
+        # assert
+        assert response.status_code == 200
+        hidden_field.refresh_from_db()
+        assert hidden_field.is_hidden is True
+        visible_field.refresh_from_db()
+        assert visible_field.value == '100'
+
     def test_partial_update__required_field__validation_error(
         self,
         api_client,

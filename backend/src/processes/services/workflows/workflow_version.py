@@ -160,4 +160,5 @@ class WorkflowUpdateVersionService(BaseUpdateVersionService):
         )
         workflow_service.apply_field_rulesets(
             rulesets=show_rulesets,
+            validate_required=False,
         )

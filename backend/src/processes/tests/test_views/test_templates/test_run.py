@@ -7560,3 +7560,176 @@ def test_run__required_kickoff_fieldset_field_show_rule_hidden__ok(
 
     # assert
     assert response.status_code == 200
+
+
+def test_run__fieldset_sum_equal_hidden_required_field__ok(
+    mocker,
+    api_client,
+):
+
+    """ 5B: Kickoff fieldset with SUM_EQUAL, one required number
+        field hidden by Show rule.  Hidden field excluded from sum,
+        sum of visible fields matches → 200. """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(
+        user=user,
+        is_active=True,
+        tasks_count=1,
+    )
+    trigger_field = FieldTemplate.objects.create(
+        name='Trigger',
+        type=FieldType.STRING,
+        kickoff=template.kickoff_instance,
+        template=template,
+        order=1,
+        api_name='trigger-5b',
+        account=account,
+    )
+    fieldset_template = create_test_fieldset_template(
+        account=account,
+        template=template,
+        kickoff=template.kickoff_instance,
+        order=0,
+        rule_operator=FieldSetRuleOperator.SUM_EQUAL,
+        rule_value='100',
+    )
+    visible_field = fieldset_template.fields.first()
+    visible_field.is_required = True
+    visible_field.save(update_fields=['is_required'])
+    hidden_field = FieldTemplate.objects.create(
+        name='Hidden number',
+        type=FieldType.NUMBER,
+        fieldset=fieldset_template,
+        template=template,
+        order=2,
+        api_name=f'{fieldset_template.api_name}-field-2',
+        account=account,
+        is_required=True,
+    )
+    ruleset_template = fieldset_template.rulesets.first()
+    ruleset_template.fields.add(visible_field, hidden_field)
+    create_test_field_show_ruleset(
+        account=account,
+        template=template,
+        field=hidden_field,
+        source_field_api_name=trigger_field.api_name,
+        ruleset_api_name='show-hidden-5b',
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.workflow_run_event',
+    )
+    mocker.patch(
+        'src.analysis.services.AnalyticService.'
+        'workflows_started',
+    )
+    api_client.token_authenticate(user)
+
+    # act — trigger='no' → hidden_field hidden, sum = visible_field only
+    response = api_client.post(
+        path=f'/templates/{template.id}/run',
+        data={
+            'kickoff': {
+                trigger_field.api_name: 'no',
+                visible_field.api_name: 100,
+            },
+        },
+    )
+
+    # assert
+    assert response.status_code == 200
+    workflow = Workflow.objects.get(id=response.data['id'])
+    hidden_wf_field = TaskField.objects.get(
+        workflow=workflow,
+        api_name=hidden_field.api_name,
+    )
+    assert hidden_wf_field.is_hidden is True
+    assert hidden_wf_field.value == ''
+
+
+def test_run__fieldset_sum_equal_show_reveals_field__validation_error(
+    mocker,
+    api_client,
+):
+
+    """ 5B: When Show reveals the hidden required number field,
+        its value is included in sum → sum becomes 200 ≠ 100 → 400. """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(
+        user=user,
+        is_active=True,
+        tasks_count=1,
+    )
+    trigger_field = FieldTemplate.objects.create(
+        name='Trigger',
+        type=FieldType.STRING,
+        kickoff=template.kickoff_instance,
+        template=template,
+        order=1,
+        api_name='trigger-5b-vis',
+        account=account,
+    )
+    fieldset_template = create_test_fieldset_template(
+        account=account,
+        template=template,
+        kickoff=template.kickoff_instance,
+        order=0,
+        rule_operator=FieldSetRuleOperator.SUM_EQUAL,
+        rule_value='100',
+    )
+    visible_field = fieldset_template.fields.first()
+    hidden_field = FieldTemplate.objects.create(
+        name='Hidden number',
+        type=FieldType.NUMBER,
+        fieldset=fieldset_template,
+        template=template,
+        order=2,
+        api_name=f'{fieldset_template.api_name}-field-2',
+        account=account,
+        is_required=True,
+    )
+    ruleset_template = fieldset_template.rulesets.first()
+    ruleset_template.fields.add(visible_field, hidden_field)
+    create_test_field_show_ruleset(
+        account=account,
+        template=template,
+        field=hidden_field,
+        source_field_api_name=trigger_field.api_name,
+        ruleset_api_name='show-hidden-5b-vis',
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.workflow_run_event',
+    )
+    mocker.patch(
+        'src.analysis.services.AnalyticService.'
+        'workflows_started',
+    )
+    api_client.token_authenticate(user)
+
+    # act — trigger='show' → both fields visible, 100+100=200 ≠ 100
+    response = api_client.post(
+        path=f'/templates/{template.id}/run',
+        data={
+            'kickoff': {
+                trigger_field.api_name: 'show',
+                visible_field.api_name: 100,
+                hidden_field.api_name: 100,
+            },
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == MSG_FS_0002('100')
