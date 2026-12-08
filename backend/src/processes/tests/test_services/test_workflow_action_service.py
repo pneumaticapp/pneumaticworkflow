@@ -11896,6 +11896,13 @@ def test__task_skip_for_starter__returned_with_parents__pending(mocker):
         ),
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task.id}
+    active_ids_on_start_prev = []
+    start_prev_tasks_mock.side_effect = (
+        lambda *args, **kwargs: active_ids_on_start_prev.append(
+            set(service._active_tasks_ids),
+        )
+    )
 
     # act
     service._task_skip_for_starter(task=task, is_returned=is_returned)
@@ -11907,6 +11914,7 @@ def test__task_skip_for_starter__returned_with_parents__pending(mocker):
     task_skip_mock.assert_called_once_with(task=task)
     start_prev_tasks_mock.assert_called_once_with(task)
     start_next_tasks_mock.assert_not_called()
+    assert active_ids_on_start_prev == [set()]
 
 
 def test__task_skip_for_starter__returned_no_parents__skip(mocker):
@@ -11946,6 +11954,7 @@ def test__task_skip_for_starter__returned_no_parents__skip(mocker):
         ),
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task.id}
 
     # act
     service._task_skip_for_starter(task=task, is_returned=is_returned)
@@ -11957,6 +11966,7 @@ def test__task_skip_for_starter__returned_no_parents__skip(mocker):
     task_skip_mock.assert_called_once_with(task=task)
     start_next_tasks_mock.assert_called_once_with(parent_task=task)
     start_prev_tasks_mock.assert_not_called()
+    assert service._active_tasks_ids == set()
 
 
 def test__task_skip_for_starter__not_returned_with_parents__skip(mocker):

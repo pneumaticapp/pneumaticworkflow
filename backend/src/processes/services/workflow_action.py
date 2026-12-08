@@ -847,6 +847,7 @@ class WorkflowActionService:
 
         WorkflowEventService.task_skip_event(task)
         AuditEventService.task_skip(task=task)
+        self._active_tasks_ids.discard(task.id)
         if is_returned and task.parents:
             task.status = TaskStatus.PENDING
             task.save(update_fields=['status'])
