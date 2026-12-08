@@ -61,6 +61,7 @@ class WorkflowMixin(models.Model):
     version = models.IntegerField(default=0)
     reminder_notification = models.BooleanField(default=False)
     completion_notification = models.BooleanField(default=False)
+    starter_can_delete = models.BooleanField(default=False)
 
     @abstractmethod
     def get_kickoff_output_fields(

@@ -126,6 +126,7 @@ class TemplateSerializer(
             'date_updated_tsp',
             'reminder_notification',
             'completion_notification',
+            'starter_can_delete',
         )
         create_or_update_fields = {
             'name',
@@ -144,6 +145,7 @@ class TemplateSerializer(
             'account',
             'reminder_notification',
             'completion_notification',
+            'starter_can_delete',
         }
 
     name = CharField(required=True, max_length=TEMPLATE_NAME_LENGTH)

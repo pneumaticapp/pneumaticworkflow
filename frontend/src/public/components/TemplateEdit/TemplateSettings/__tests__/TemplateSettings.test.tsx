@@ -40,6 +40,7 @@ const mockTemplate: ITemplateClient = {
   finalizable: false,
   completionNotification: false,
   reminderNotification: false,
+  starterCanDelete: false,
   dateUpdated: '2024-01-01',
   updatedBy: 1,
   owners: [],

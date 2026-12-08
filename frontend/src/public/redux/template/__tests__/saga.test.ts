@@ -91,6 +91,7 @@ describe('fetchTemplate saga', () => {
     starters: [],
     completionNotification: false,
     reminderNotification: false,
+    starterCanDelete: false,
     ...overrides,
   });
 
@@ -294,6 +295,7 @@ describe('patchTemplateSaga — fieldsets reference cleanup', () => {
     starters: [],
     completionNotification: false,
     reminderNotification: false,
+    starterCanDelete: false,
     ...overrides,
   });
 
@@ -396,6 +398,7 @@ describe('fetchSaveTemplate — fieldsets in mapTemplateRequest', () => {
     starters: [],
     completionNotification: false,
     reminderNotification: false,
+    starterCanDelete: false,
     ...overrides,
   });
 

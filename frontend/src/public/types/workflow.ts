@@ -64,6 +64,7 @@ export interface IWorkflowDetails {
   isExternal: boolean;
   isUrgent: boolean;
   workflowStarter: number | null;
+  starterCanDelete: boolean;
   template: IWorkflowTemplate | null;
   tasks: IWorkflowTaskItem[];
 
@@ -189,6 +190,7 @@ export interface IWorkflow {
   isExternal: boolean;
   isUrgent: boolean;
   workflowStarter: number | null;
+  starterCanDelete: boolean;
   template: IWorkflowTemplate | null;
   tasks: IWorkflowTaskItem[];
   fields?: ITableViewFields[];

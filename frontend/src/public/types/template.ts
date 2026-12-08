@@ -12,6 +12,7 @@ export interface ITemplate {
   finalizable: boolean;
   completionNotification: boolean;
   reminderNotification: boolean;
+  starterCanDelete: boolean;
   dateUpdated: string | null;
   updatedBy: number | null;
   owners: ITemplateOwner[];
@@ -130,9 +131,10 @@ export enum ETaskPerformerType {
 
 export interface ITemplateResponse extends Omit<
   ITemplate,
-  'id' | 'tasks' | 'tasksCount' | 'performersCount' | 'kickoff'
+  'id' | 'tasks' | 'tasksCount' | 'performersCount' | 'kickoff' | 'starterCanDelete'
 > {
   id: number;
+  starterCanDelete?: boolean;
   tasks: ITemplateTaskResponse[];
   kickoff: Omit<IKickoff, 'fieldsets'> & { fieldsets: IFieldsetBinding[] };
 }

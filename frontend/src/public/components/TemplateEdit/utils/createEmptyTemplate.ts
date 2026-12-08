@@ -59,5 +59,6 @@ export function createEmptyTemplate({
     wfNameTemplate: '{{date}} — {{template-name}}',
     completionNotification: false,
     reminderNotification: false,
+    starterCanDelete: false,
   };
 }
