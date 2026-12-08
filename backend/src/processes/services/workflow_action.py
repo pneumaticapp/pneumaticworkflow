@@ -1587,8 +1587,10 @@ class WorkflowActionService:
                     is_returned=True,
                     by_condition=by_condition,
                 )
+                if self.workflow.is_completed:
+                    break
 
-            if skip_actions:
+            if skip_actions and not self.workflow.is_completed:
                 # Run skip task chains at the end,
                 # as these chains can activate tasks
                 # that have active descendants.
@@ -1598,6 +1600,8 @@ class WorkflowActionService:
                         is_returned=True,
                         by_condition=by_cond,
                     )
+                    if self.workflow.is_completed:
+                        break
 
             for revert_to_task in revert_to_tasks:
                 self._deactivate_task(parent_task=revert_to_task)
