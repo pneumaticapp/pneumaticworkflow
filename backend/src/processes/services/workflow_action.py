@@ -749,7 +749,30 @@ class WorkflowActionService:
         child_task: Task,
     ):
 
-        """ Run condition actions of the parent tasks in return mode """
+        """ Run condition actions of the parent tasks in return mode.
+
+            A parent task is skipped if any of its descendants is still
+            active or delayed (except the tasks the workflow is returned
+            from): its other branch is in progress, so the parent
+            must not be restarted.
+
+            Example:
+            task_4 - revert from task
+            task_3 - active descendant task
+            task_2 - child_task
+            task_1 - parent task
+
+            return from task_4, task_3 is restarted,
+            then task_2 is skipped and calls this method:
+
+                     task_1 (completed)
+                     /                \\
+              task_2 (skipped)    task_3 (active)
+                     \\                /
+                  task_4 (active, returned from)
+
+            task_1 is the parent of task_2 and has the active
+            descendant task_3, so task_1 is not restarted """
 
         for task in self._get_parent_tasks(child_task):
             if not self._active_descendant_exist(task):
