@@ -1176,6 +1176,223 @@ def test__start_prev_tasks__action_method_none__skip(mocker):
     execute_mock.assert_called_once_with(parent_task)
 
 
+def test__active_descendant_exist__default_active_tasks_ids__false():
+
+    """ Default active tasks ids """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    queries = CaptureQueriesContext(connection=connection)
+
+    # act
+    with queries:
+        result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is False
+    assert len(queries.captured_queries) == 0
+
+
+def test__active_descendant_exist__active_direct_child__true():
+
+    """ Active direct child """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task_2.id}
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is True
+
+
+def test__active_descendant_exist__active_deep_descendant__true():
+
+    """ Active deep descendant """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task_3.id}
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is True
+
+
+def test__active_descendant_exist__active_descendant_through_merge__true():
+
+    """ Active descendant through merge """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=4)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_3.parents = [task_1.api_name]
+    task_3.save(update_fields=['parents'])
+    task_4 = workflow.tasks.get(number=4)
+    task_4.parents = [task_2.api_name, task_3.api_name]
+    task_4.save(update_fields=['parents'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task_4.id}
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is True
+
+
+def test__active_descendant_exist__only_ancestors_in_ids__false():
+
+    """ Only ancestors in ids """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task_1.id}
+
+    # act
+    result = service._active_descendant_exist(task=task_2)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__only_sibling_branch_in_ids__false():
+
+    """ Only sibling branch in ids """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_3.parents = [task_1.api_name]
+    task_3.save(update_fields=['parents'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task_3.id}
+
+    # act
+    result = service._active_descendant_exist(task=task_2)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__passed_task_in_ids__false():
+
+    """ Passed task itself in ids """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task_1.id}
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__task_without_children__false():
+
+    """ Task without children """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task_1.id, task_2.id}
+
+    # act
+    result = service._active_descendant_exist(task=task_3)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__deleted_descendant__false():
+
+    """ Deleted descendant """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_2.delete()
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._active_tasks_ids = {task_2.id}
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__another_workflow_descendant__false():
+
+    """ Descendant of another workflow """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow_1 = create_test_workflow(user=owner)
+    workflow_2 = create_test_workflow(
+        user=owner,
+        template=workflow_1.template,
+    )
+    task_1 = workflow_1.tasks.get(number=1)
+    task_2 = workflow_1.tasks.get(number=2)
+    workflow_2_task_2 = workflow_2.tasks.get(number=2)
+    service = WorkflowActionService(user=owner, workflow=workflow_1)
+    service._active_tasks_ids = {workflow_2_task_2.id}
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert workflow_2_task_2.api_name == task_2.api_name
+    assert result is False
+
+
 def test__get_parent_tasks__has_parents__return_parent_tasks():
 
     # arrange
