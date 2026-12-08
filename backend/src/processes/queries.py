@@ -2673,8 +2673,10 @@ class GetTaskPerformersQuery(SqlQueryObject):
 
 class GetActiveDescendantQuery(SqlQueryObject):
 
-    """ Find any task among the passed ids that is a descendant
-        of the passed task (by "parents") in the workflow.
+    """ Find any active or delayed task,
+        except the passed revert from task ids,
+        that is a descendant of the passed task api name (by "parents")
+        in the workflow.
 
         Returns a row only if such task exists """
 
@@ -2682,23 +2684,29 @@ class GetActiveDescendantQuery(SqlQueryObject):
         self,
         workflow_id: int,
         task_api_name: str,
-        task_ids: Iterable[int],
+        revert_from_tasks_ids: Optional[Iterable[int]],
     ):
-        self.task_ids = tuple(task_ids)
+        self.revert_from_tasks_ids = revert_from_tasks_ids
         self.params = {
             'workflow_id': workflow_id,
             'task_api_name': task_api_name,
         }
 
+    def _get_filter_by_tasks(self):
+        if self.revert_from_tasks_ids:
+            result, params = self._to_sql_list(
+                self.revert_from_tasks_ids,
+                prefix='task_id',
+            )
+            self.params.update(params)
+            return f"AND id NOT IN {result}"
+        return ""
+
     def get_sql(self) -> Tuple[str, dict]:
-        task_ids, task_ids_params = self._to_sql_list(
-            self.task_ids,
-            prefix='task_id',
-        )
-        self.params.update(task_ids_params)
+
         return f"""
             WITH RECURSIVE descendants AS (
-              SELECT pt.id, pt.api_name
+              SELECT pt.id, pt.api_name, pt.status
               FROM processes_task pt
               WHERE pt.workflow_id = %(workflow_id)s
                 AND pt.is_deleted IS FALSE
@@ -2706,7 +2714,7 @@ class GetActiveDescendantQuery(SqlQueryObject):
 
               UNION
 
-              SELECT pt.id, pt.api_name
+              SELECT pt.id, pt.api_name, pt.status
               FROM processes_task pt
               JOIN descendants d ON d.api_name = ANY(pt.parents)
               WHERE pt.workflow_id = %(workflow_id)s
@@ -2714,6 +2722,8 @@ class GetActiveDescendantQuery(SqlQueryObject):
             )
             SELECT 1
             FROM descendants
-            WHERE id IN {task_ids}
+            WHERE
+              status IN ('{TaskStatus.ACTIVE}', '{TaskStatus.DELAYED}')
+              {self._get_filter_by_tasks()}
             LIMIT 1
         """, self.params
