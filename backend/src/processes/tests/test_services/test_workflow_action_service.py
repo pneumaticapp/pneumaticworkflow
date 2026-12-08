@@ -588,7 +588,7 @@ def test__complete_workflow__webhook_exists__send_webhook(mocker):
     )
 
 
-def test_delay_task__ok__set_delayed_save_fire_event(mocker):
+def test_delay_task__set_delayed_save_fire_event(mocker):
 
     # arrange
     account = create_test_account()
@@ -610,6 +610,10 @@ def test_delay_task__ok__set_delayed_save_fire_event(mocker):
         '.task_delay',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
 
     # act
     service.delay_task(task=task, delay=delay)
@@ -625,6 +629,7 @@ def test_delay_task__ok__set_delayed_save_fire_event(mocker):
         delay=delay,
     )
     task_delay_mock.assert_called_once_with(task=task)
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_force_complete_workflow__has_active_tasks__send_removed_notif(
@@ -1138,6 +1143,11 @@ def test__start_prev_tasks__has_parent_tasks__call_action_method(mocker):
     workflow = create_test_workflow(user=owner)
     child_task = workflow.tasks.get(number=2)
     parent_task = workflow.tasks.get(number=1)
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+        return_value=False,
+    )
     action_mock = mocker.Mock()
     execute_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
@@ -1150,6 +1160,7 @@ def test__start_prev_tasks__has_parent_tasks__call_action_method(mocker):
     service._start_prev_tasks(child_task=child_task)
 
     # assert
+    active_descendant_exist_mock.assert_called_once_with(parent_task)
     execute_mock.assert_called_once_with(parent_task)
     action_mock.assert_called_once_with(task=parent_task, is_returned=True)
 
@@ -1162,6 +1173,11 @@ def test__start_prev_tasks__action_method_none__skip(mocker):
     workflow = create_test_workflow(user=owner)
     child_task = workflow.tasks.get(number=2)
     parent_task = workflow.tasks.get(number=1)
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+        return_value=False,
+    )
     execute_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
@@ -1173,7 +1189,35 @@ def test__start_prev_tasks__action_method_none__skip(mocker):
     service._start_prev_tasks(child_task=child_task)
 
     # assert
+    active_descendant_exist_mock.assert_called_once_with(parent_task)
     execute_mock.assert_called_once_with(parent_task)
+
+
+def test__start_prev_tasks__active_descendant_exist__skip(mocker):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    child_task = workflow.tasks.get(number=2)
+    parent_task = workflow.tasks.get(number=1)
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+        return_value=True,
+    )
+    execute_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._start_prev_tasks(child_task=child_task)
+
+    # assert
+    active_descendant_exist_mock.assert_called_once_with(parent_task)
+    execute_mock.assert_not_called()
 
 
 def test__active_descendant_exist__default_active_tasks_ids__false():
@@ -1694,6 +1738,10 @@ def test_continue_task__ok(mocker):
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
 
     # act
@@ -1743,6 +1791,7 @@ def test_continue_task__ok(mocker):
         task_id=workflow.tasks.get(number=2).id,
     )
     start_next_tasks_mock.assert_called_once_with()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__skip_require_all__autocomplete(mocker):
@@ -1807,6 +1856,10 @@ def test_continue_task__skip_require_all__autocomplete(mocker):
         '._complete_task_for_starter',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
     ws_recipient_owner = (owner.id, owner.email, True)
     ws_recipient_user = (user.id, user.email, True)
@@ -1861,6 +1914,7 @@ def test_continue_task__skip_require_all__autocomplete(mocker):
         task_id=workflow.tasks.get(number=2).id,
     )
     start_next_tasks_mock.assert_called_once_with()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__delayed__end_delay(mocker):
@@ -1916,6 +1970,10 @@ def test_continue_task__delayed__end_delay(mocker):
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
 
     # act
@@ -1926,6 +1984,7 @@ def test_continue_task__delayed__end_delay(mocker):
     assert delay.end_date == current_date
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__second_start_task__not_create_started_event(mocker):
@@ -1980,6 +2039,10 @@ def test_continue_task__second_start_task__not_create_started_event(mocker):
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
 
     # act
@@ -1988,6 +2051,7 @@ def test_continue_task__second_start_task__not_create_started_event(mocker):
     # assert
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__first_start_task__create_started_event(mocker):
@@ -2037,6 +2101,10 @@ def test_continue_task__first_start_task__create_started_event(mocker):
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
 
     # act
@@ -2045,6 +2113,7 @@ def test_continue_task__first_start_task__create_started_event(mocker):
     # assert
     task_started_event_mock.assert_called_once_with(task)
     task_start_mock.assert_called_once_with(task=task)
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__is_returned_completed__send_removed_sync(
@@ -2102,6 +2171,10 @@ def test_continue_task__is_returned_completed__send_removed_sync(
         '_send_task_deleted',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
 
     # act
     service.continue_task(task=task, is_returned=True)
@@ -2117,6 +2190,7 @@ def test_continue_task__is_returned_completed__send_removed_sync(
     delete_task_guest_cache_mock.assert_called_once()
     start_next_tasks_mock.assert_called_once()
     send_deleted_mock.assert_called_once_with(task)
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__completed_not_returned__no_removed_notification(
@@ -2170,6 +2244,10 @@ def test_continue_task__completed_not_returned__no_removed_notification(
         'notification.delay',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
 
     # act
     service.continue_task(task=task, is_returned=False)
@@ -2185,6 +2263,7 @@ def test_continue_task__completed_not_returned__no_removed_notification(
     delete_task_guest_cache_mock.assert_called_once()
     start_next_tasks_mock.assert_called_once()
     send_removed_mock.assert_not_called()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__is_returned_delayed__no_removed_notification(
@@ -2244,6 +2323,10 @@ def test_continue_task__is_returned_delayed__no_removed_notification(
         'notification.delay',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
 
     # act
     service.continue_task(task=task, is_returned=True)
@@ -2259,6 +2342,7 @@ def test_continue_task__is_returned_delayed__no_removed_notification(
     delete_task_guest_cache_mock.assert_called_once()
     start_next_tasks_mock.assert_called_once()
     send_removed_mock.assert_not_called()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__root_task_wf_starter_and_user_performers__ok(mocker):
@@ -2315,6 +2399,10 @@ def test_continue_task__root_task_wf_starter_and_user_performers__ok(mocker):
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
 
     # act
@@ -2351,6 +2439,7 @@ def test_continue_task__root_task_wf_starter_and_user_performers__ok(mocker):
     )
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__not_root_task_wf_starter_and_user_performers__ok(
@@ -2413,6 +2502,10 @@ def test_continue_task__not_root_task_wf_starter_and_user_performers__ok(
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
 
     # act
@@ -2450,6 +2543,7 @@ def test_continue_task__not_root_task_wf_starter_and_user_performers__ok(
     )
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 @pytest.mark.parametrize('template_type', TemplateType.TYPES_ONBOARDING)
@@ -2504,6 +2598,10 @@ def test_continue_task__onboarding_template__not_send_notifications(
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
 
     # act
@@ -2514,6 +2612,7 @@ def test_continue_task__onboarding_template__not_send_notifications(
     send_new_task_websocket_mock.assert_not_called()
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__external_workflow__skip_wf_starter_notification(
@@ -2573,6 +2672,10 @@ def test_continue_task__external_workflow__skip_wf_starter_notification(
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
 
     # act
@@ -2608,6 +2711,7 @@ def test_continue_task__external_workflow__skip_wf_starter_notification(
     )
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__notifications_filters__ok(mocker):
@@ -2671,6 +2775,10 @@ def test_continue_task__notifications_filters__ok(mocker):
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
     is_returned = False
 
     # act
@@ -2719,6 +2827,7 @@ def test_continue_task__notifications_filters__ok(mocker):
         task_id=workflow.tasks.get(number=2).id,
     )
     start_next_tasks_mock.assert_called_once_with()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_continue_task__completed_performers__reset_completion(mocker):
@@ -2795,6 +2904,10 @@ def test_continue_task__completed_performers__reset_completion(mocker):
     )
     is_returned = False
     service = WorkflowActionService(user=owner, workflow=workflow)
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
 
     # act
     service.continue_task(task=task, is_returned=is_returned)
@@ -2847,6 +2960,7 @@ def test_continue_task__completed_performers__reset_completion(mocker):
         task_id=workflow.tasks.get(number=2).id,
     )
     start_next_tasks_mock.assert_called_once_with()
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test_complete_task__user_performer__ok(mocker):
@@ -8532,6 +8646,10 @@ def test_continue_task__returned_completed__sync_deleted_before_created(
         user=owner,
         workflow=workflow,
     )
+    active_tasks_ids_mock = mocker.patch.object(
+        service,
+        attribute='_active_tasks_ids',
+    )
 
     # act
     service.continue_task(task=task, is_returned=True)
@@ -8541,6 +8659,7 @@ def test_continue_task__returned_completed__sync_deleted_before_created(
     assert send_new_task_websocket_mock.call_count == 1
     task_started_event_mock.assert_called_once_with(task)
     task_start_mock.assert_called_once_with(task=task)
+    active_tasks_ids_mock.add.assert_called_once_with(task.id)
 
 
 def test__deactivate_task__mixed_statuses__all_notified(
@@ -8723,6 +8842,84 @@ def test__return_workflow_to_task__has_action_method__call_action(mocker):
         is_returned=True,
         by_condition=True,
     )
+
+
+def test__return_workflow_to_task__skip_action__call_last(mocker):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=4)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    actions_mock = mocker.Mock()
+    actions_mock.skip_task.__name__ = ConditionAction.SKIP_TASK
+    actions_mock.start_task.__name__ = ConditionAction.START_TASK
+    actions_mock.end_process.__name__ = ConditionAction.END_WORKFLOW
+    execute_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        side_effect=[
+            (actions_mock.skip_task, True),
+            (actions_mock.start_task, False),
+            (actions_mock.end_process, True),
+        ],
+    )
+    deactivate_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._deactivate_task',
+    )
+    check_delay_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.check_delay_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._return_workflow_to_task(
+        revert_from_tasks=(task_4,),
+        revert_to_tasks=(task_1, task_2, task_3),
+    )
+
+    # assert
+    assert execute_mock.call_count == 3
+    execute_mock.assert_has_calls(
+        [
+            mocker.call(task_1),
+            mocker.call(task_2),
+            mocker.call(task_3),
+        ],
+        any_order=True,
+    )
+    assert actions_mock.mock_calls == [
+        mocker.call.start_task(
+            task=task_2,
+            is_returned=True,
+            by_condition=False,
+        ),
+        mocker.call.end_process(
+            task=task_3,
+            is_returned=True,
+            by_condition=True,
+        ),
+        mocker.call.skip_task(
+            task=task_1,
+            is_returned=True,
+            by_condition=True,
+        ),
+    ]
+    assert deactivate_task_mock.call_count == 3
+    deactivate_task_mock.assert_has_calls(
+        [
+            mocker.call(parent_task=task_1),
+            mocker.call(parent_task=task_2),
+            mocker.call(parent_task=task_3),
+        ],
+        any_order=True,
+    )
+    check_delay_workflow_mock.assert_called_once_with()
 
 
 def test__return_workflow_to_task__webhook_exists__send_webhook(mocker):
