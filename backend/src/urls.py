@@ -23,6 +23,7 @@ from src.processes.views.checklist import (
     CheckListViewSet,
 )
 from src.processes.views.task import (
+    DeprecatedTasksListView,
     TasksListView,
     TaskViewSet,
 )
@@ -90,7 +91,7 @@ urlpatterns = [
 
     # Using by Zapier
     path('tasks', TasksListView.as_view()),
-    path('v3/tasks', TasksListView.as_view()),
+    path('v3/tasks', DeprecatedTasksListView.as_view()),
 
     path('templates/', include('src.processes.urls.templates')),
     path('workflows/', include('src.processes.urls.workflows')),

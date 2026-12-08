@@ -144,7 +144,6 @@ UserModel = get_user_model()
     get=extend_schema(
         tags=['Tasks'],
         summary='List your tasks',
-        deprecated=True,
         description=(
             'Returns a list of tasks assigned to you or your team. '
             'Use filters to find specific tasks.\n\n'
@@ -190,6 +189,29 @@ class TasksListView(ListAPIView):
                 auth_type=request.token_type,
             )
         return super().list(request, *args, **kwargs)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        tags=['Tasks'],
+        summary='List your tasks (deprecated)',
+        deprecated=True,
+        description=(
+            'Returns a list of tasks assigned to you or your team. '
+            'Use filters to find specific tasks.\n\n'
+            f'{ACCESS_AUTH}'
+        ),
+        parameters=TASK_LIST_PARAMS,
+        responses={
+            200: TaskListSerializer,
+            400: VALIDATION_ERROR,
+            401: UNAUTHORIZED,
+            403: FORBIDDEN,
+        },
+    ),
+)
+class DeprecatedTasksListView(TasksListView):
+    pass
 
 
 class TaskViewSet(
@@ -371,7 +393,6 @@ class TaskViewSet(
     @extend_schema(
         tags=['Tasks'],
         summary='Get task',
-        deprecated=True,
         description=ACCESS_TASK_RETRIEVE,
         responses={
             200: TaskSerializer,
