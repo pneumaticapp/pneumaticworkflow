@@ -588,7 +588,7 @@ def test__complete_workflow__webhook_exists__send_webhook(mocker):
     )
 
 
-def test_delay_task__ok__set_delayed_save_fire_event(mocker):
+def test_delay_task__set_delayed_save_fire_event(mocker):
 
     # arrange
     account = create_test_account()
@@ -610,7 +610,6 @@ def test_delay_task__ok__set_delayed_save_fire_event(mocker):
         '.task_delay',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
-
     # act
     service.delay_task(task=task, delay=delay)
 
@@ -625,7 +624,6 @@ def test_delay_task__ok__set_delayed_save_fire_event(mocker):
         delay=delay,
     )
     task_delay_mock.assert_called_once_with(task=task)
-
 
 def test_force_complete_workflow__has_active_tasks__send_removed_notif(
     mocker,
@@ -1138,6 +1136,11 @@ def test__start_prev_tasks__has_parent_tasks__call_action_method(mocker):
     workflow = create_test_workflow(user=owner)
     child_task = workflow.tasks.get(number=2)
     parent_task = workflow.tasks.get(number=1)
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+        return_value=False,
+    )
     action_mock = mocker.Mock()
     execute_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
@@ -1150,6 +1153,7 @@ def test__start_prev_tasks__has_parent_tasks__call_action_method(mocker):
     service._start_prev_tasks(child_task=child_task)
 
     # assert
+    active_descendant_exist_mock.assert_called_once_with(parent_task)
     execute_mock.assert_called_once_with(parent_task)
     action_mock.assert_called_once_with(task=parent_task, is_returned=True)
 
@@ -1162,6 +1166,11 @@ def test__start_prev_tasks__action_method_none__skip(mocker):
     workflow = create_test_workflow(user=owner)
     child_task = workflow.tasks.get(number=2)
     parent_task = workflow.tasks.get(number=1)
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+        return_value=False,
+    )
     execute_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
@@ -1173,7 +1182,376 @@ def test__start_prev_tasks__action_method_none__skip(mocker):
     service._start_prev_tasks(child_task=child_task)
 
     # assert
+    active_descendant_exist_mock.assert_called_once_with(parent_task)
     execute_mock.assert_called_once_with(parent_task)
+
+
+def test__start_prev_tasks__active_descendant_exist__skip(mocker):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    child_task = workflow.tasks.get(number=2)
+    parent_task = workflow.tasks.get(number=1)
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+        return_value=True,
+    )
+    execute_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._start_prev_tasks(child_task=child_task)
+
+    # assert
+    active_descendant_exist_mock.assert_called_once_with(parent_task)
+    execute_mock.assert_not_called()
+
+
+def test__active_descendant_exist__default_revert_from_tasks_ids__true():
+
+    """ Default revert from tasks ids, active descendant """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is True
+
+
+def test__active_descendant_exist__pending_descendants__false():
+
+    """ All descendants are pending """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=1)
+    task_1 = workflow.tasks.get(number=1)
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_3.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__active_direct_child__true():
+
+    """ Active direct child """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_3.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is True
+
+
+def test__active_descendant_exist__delayed_direct_child__true():
+
+    """ Delayed direct child """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_2.status = TaskStatus.DELAYED
+    task_2.save(update_fields=['status'])
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_3.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is True
+
+
+def test__active_descendant_exist__completed_and_skipped_descendants__false():
+
+    """ Descendants are completed or skipped """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=1)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_2.status = TaskStatus.COMPLETED
+    task_2.save(update_fields=['status'])
+    task_3 = workflow.tasks.get(number=3)
+    task_3.status = TaskStatus.SKIPPED
+    task_3.save(update_fields=['status'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_3.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__active_deep_descendant__true():
+
+    """ Active deep descendant after completed task """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_4 = workflow.tasks.get(number=4)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_4.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is True
+
+
+def test__active_descendant_exist__active_descendant_in_revert_from__false():
+
+    """ The only active descendant is the task returned from """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_2.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__other_active_descendant__true():
+
+    """ Another active descendant besides the task returned from """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_3.parents = [task_1.api_name]
+    task_3.status = TaskStatus.ACTIVE
+    task_3.save(update_fields=['parents', 'status'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_2.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is True
+
+
+def test__active_descendant_exist__active_descendant_through_merge__true():
+
+    """ Active descendant through merge """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=4,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_3.parents = [task_1.api_name]
+    task_3.save(update_fields=['parents'])
+    task_4 = workflow.tasks.get(number=4)
+    task_4.parents = [task_2.api_name, task_3.api_name]
+    task_4.save(update_fields=['parents'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_2.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_3)
+
+    # assert
+    assert result is True
+
+
+def test__active_descendant_exist__only_ancestors_active__false():
+
+    """ Only ancestors are active """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_3.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_2)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__only_sibling_branch_active__false():
+
+    """ Only sibling branch is active """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=1)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_3.parents = [task_1.api_name]
+    task_3.status = TaskStatus.ACTIVE
+    task_3.save(update_fields=['parents', 'status'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_1.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_2)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__passed_task_active__false():
+
+    """ Only the passed task itself is active """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=1)
+    task_1 = workflow.tasks.get(number=1)
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_3.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__task_without_children__false():
+
+    """ Task without children """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=1)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_2.status = TaskStatus.ACTIVE
+    task_2.save(update_fields=['status'])
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_1.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_3)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__deleted_descendant__false():
+
+    """ Deleted active descendant """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_2.delete()
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._revert_from_tasks_ids = [task_3.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert result is False
+
+
+def test__active_descendant_exist__another_workflow_descendant__false():
+
+    """ Active descendant of another workflow """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow_1 = create_test_workflow(user=owner, active_task_number=1)
+    workflow_2 = create_test_workflow(
+        user=owner,
+        template=workflow_1.template,
+        active_task_number=2,
+    )
+    task_1 = workflow_1.tasks.get(number=1)
+    task_2 = workflow_1.tasks.get(number=2)
+    task_3 = workflow_1.tasks.get(number=3)
+    workflow_2_task_2 = workflow_2.tasks.get(number=2)
+    service = WorkflowActionService(user=owner, workflow=workflow_1)
+    service._revert_from_tasks_ids = [task_3.id]
+
+    # act
+    result = service._active_descendant_exist(task=task_1)
+
+    # assert
+    assert workflow_2_task_2.api_name == task_2.api_name
+    assert result is False
 
 
 def test__get_parent_tasks__has_parents__return_parent_tasks():
@@ -1527,7 +1905,6 @@ def test_continue_task__ok(mocker):
     )
     start_next_tasks_mock.assert_called_once_with()
 
-
 def test_continue_task__skip_require_all__autocomplete(mocker):
 
     # arrange
@@ -1645,7 +2022,6 @@ def test_continue_task__skip_require_all__autocomplete(mocker):
     )
     start_next_tasks_mock.assert_called_once_with()
 
-
 def test_continue_task__delayed__end_delay(mocker):
 
     # arrange
@@ -1710,7 +2086,6 @@ def test_continue_task__delayed__end_delay(mocker):
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
 
-
 def test_continue_task__second_start_task__not_create_started_event(mocker):
 
     # arrange
@@ -1772,7 +2147,6 @@ def test_continue_task__second_start_task__not_create_started_event(mocker):
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
 
-
 def test_continue_task__first_start_task__create_started_event(mocker):
 
     # arrange
@@ -1829,7 +2203,6 @@ def test_continue_task__first_start_task__create_started_event(mocker):
     task_started_event_mock.assert_called_once_with(task)
     task_start_mock.assert_called_once_with(task=task)
 
-
 def test_continue_task__is_returned_completed__send_removed_sync(
     mocker,
 ):
@@ -1885,7 +2258,6 @@ def test_continue_task__is_returned_completed__send_removed_sync(
         '_send_task_deleted',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
-
     # act
     service.continue_task(task=task, is_returned=True)
 
@@ -1900,7 +2272,6 @@ def test_continue_task__is_returned_completed__send_removed_sync(
     delete_task_guest_cache_mock.assert_called_once()
     start_next_tasks_mock.assert_called_once()
     send_deleted_mock.assert_called_once_with(task)
-
 
 def test_continue_task__completed_not_returned__no_removed_notification(
     mocker,
@@ -1953,7 +2324,6 @@ def test_continue_task__completed_not_returned__no_removed_notification(
         'notification.delay',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
-
     # act
     service.continue_task(task=task, is_returned=False)
 
@@ -1968,7 +2338,6 @@ def test_continue_task__completed_not_returned__no_removed_notification(
     delete_task_guest_cache_mock.assert_called_once()
     start_next_tasks_mock.assert_called_once()
     send_removed_mock.assert_not_called()
-
 
 def test_continue_task__is_returned_delayed__no_removed_notification(
     mocker,
@@ -2027,7 +2396,6 @@ def test_continue_task__is_returned_delayed__no_removed_notification(
         'notification.delay',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
-
     # act
     service.continue_task(task=task, is_returned=True)
 
@@ -2042,7 +2410,6 @@ def test_continue_task__is_returned_delayed__no_removed_notification(
     delete_task_guest_cache_mock.assert_called_once()
     start_next_tasks_mock.assert_called_once()
     send_removed_mock.assert_not_called()
-
 
 def test_continue_task__root_task_wf_starter_and_user_performers__ok(mocker):
 
@@ -2134,7 +2501,6 @@ def test_continue_task__root_task_wf_starter_and_user_performers__ok(mocker):
     )
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
-
 
 def test_continue_task__not_root_task_wf_starter_and_user_performers__ok(
     mocker,
@@ -2234,7 +2600,6 @@ def test_continue_task__not_root_task_wf_starter_and_user_performers__ok(
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
 
-
 @pytest.mark.parametrize('template_type', TemplateType.TYPES_ONBOARDING)
 def test_continue_task__onboarding_template__not_send_notifications(
     mocker,
@@ -2297,7 +2662,6 @@ def test_continue_task__onboarding_template__not_send_notifications(
     send_new_task_websocket_mock.assert_not_called()
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
-
 
 def test_continue_task__external_workflow__skip_wf_starter_notification(
     mocker,
@@ -2391,7 +2755,6 @@ def test_continue_task__external_workflow__skip_wf_starter_notification(
     )
     task_started_event_mock.assert_not_called()
     task_start_mock.assert_not_called()
-
 
 def test_continue_task__notifications_filters__ok(mocker):
 
@@ -2503,7 +2866,6 @@ def test_continue_task__notifications_filters__ok(mocker):
     )
     start_next_tasks_mock.assert_called_once_with()
 
-
 def test_continue_task__completed_performers__reset_completion(mocker):
 
     # arrange
@@ -2578,7 +2940,6 @@ def test_continue_task__completed_performers__reset_completion(mocker):
     )
     is_returned = False
     service = WorkflowActionService(user=owner, workflow=workflow)
-
     # act
     service.continue_task(task=task, is_returned=is_returned)
 
@@ -2630,7 +2991,6 @@ def test_continue_task__completed_performers__reset_completion(mocker):
         task_id=workflow.tasks.get(number=2).id,
     )
     start_next_tasks_mock.assert_called_once_with()
-
 
 def test_complete_task__user_performer__ok(mocker):
 
@@ -8315,7 +8675,6 @@ def test_continue_task__returned_completed__sync_deleted_before_created(
         user=owner,
         workflow=workflow,
     )
-
     # act
     service.continue_task(task=task, is_returned=True)
 
@@ -8324,7 +8683,6 @@ def test_continue_task__returned_completed__sync_deleted_before_created(
     assert send_new_task_websocket_mock.call_count == 1
     task_started_event_mock.assert_called_once_with(task)
     task_start_mock.assert_called_once_with(task=task)
-
 
 def test__deactivate_task__mixed_statuses__all_notified(
     mocker,
@@ -8475,7 +8833,7 @@ def test__return_workflow_to_task__has_action_method__call_action(mocker):
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     revert_to_task = workflow.tasks.get(number=1)
-    action_mock = mocker.Mock()
+    action_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
     execute_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
@@ -8506,6 +8864,84 @@ def test__return_workflow_to_task__has_action_method__call_action(mocker):
         is_returned=True,
         by_condition=True,
     )
+
+
+def test__return_workflow_to_task__skip_action__call_last(mocker):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=4)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    actions_mock = mocker.Mock()
+    actions_mock.skip_task.__name__ = ConditionAction.SKIP_TASK
+    actions_mock.start_task.__name__ = ConditionAction.START_TASK
+    actions_mock.end_process.__name__ = ConditionAction.END_WORKFLOW
+    execute_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        side_effect=[
+            (actions_mock.skip_task, True),
+            (actions_mock.start_task, False),
+            (actions_mock.end_process, True),
+        ],
+    )
+    deactivate_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._deactivate_task',
+    )
+    check_delay_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.check_delay_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._return_workflow_to_task(
+        revert_from_tasks=(task_4,),
+        revert_to_tasks=(task_1, task_2, task_3),
+    )
+
+    # assert
+    assert execute_mock.call_count == 3
+    execute_mock.assert_has_calls(
+        [
+            mocker.call(task_1),
+            mocker.call(task_2),
+            mocker.call(task_3),
+        ],
+        any_order=True,
+    )
+    assert actions_mock.mock_calls == [
+        mocker.call.start_task(
+            task=task_2,
+            is_returned=True,
+            by_condition=False,
+        ),
+        mocker.call.end_process(
+            task=task_3,
+            is_returned=True,
+            by_condition=True,
+        ),
+        mocker.call.skip_task(
+            task=task_1,
+            is_returned=True,
+            by_condition=True,
+        ),
+    ]
+    assert deactivate_task_mock.call_count == 3
+    deactivate_task_mock.assert_has_calls(
+        [
+            mocker.call(parent_task=task_1),
+            mocker.call(parent_task=task_2),
+            mocker.call(parent_task=task_3),
+        ],
+        any_order=True,
+    )
+    check_delay_workflow_mock.assert_called_once_with()
 
 
 def test__return_workflow_to_task__webhook_exists__send_webhook(mocker):

@@ -39,7 +39,10 @@ from src.processes.models.workflows.task import (
 )
 from src.processes.models.workflows.fields import TaskField
 from src.processes.models.workflows.workflow import Workflow
-from src.processes.queries import GetTaskPerformersQuery
+from src.processes.queries import (
+    GetActiveDescendantQuery,
+    GetTaskPerformersQuery,
+)
 from src.storage.utils import reassign_restricted_permissions_for_task
 from src.processes.services import exceptions
 from src.processes.services.condition_check.service import (
@@ -94,6 +97,7 @@ class WorkflowActionService:
         self.is_superuser = is_superuser
         self.auth_type = auth_type
         self.sync = sync
+        self._revert_from_tasks_ids = None
 
     @staticmethod
     def _get_incompleted_performers_users(
@@ -725,20 +729,59 @@ class WorkflowActionService:
             workflow_id=self.workflow.id,
         )
 
+    def _active_descendant_exist(
+        self,
+        task: Task,
+    ) -> bool:
+
+        """ Return True if any task after the passed one is active
+            or delayed, except the tasks the workflow is returned from """
+
+        query = GetActiveDescendantQuery(
+            workflow_id=self.workflow.id,
+            task_api_name=task.api_name,
+            revert_from_tasks_ids=self._revert_from_tasks_ids,
+        )
+        return RawSqlExecutor.exists(*query.get_sql())
+
     def _start_prev_tasks(
         self,
         child_task: Task,
     ):
 
-        """ Run condition actions of the parent tasks in return mode """
+        """ Run condition actions of the parent tasks in return mode.
+
+            A parent task is skipped if any of its descendants is still
+            active or delayed (except the tasks the workflow is returned
+            from): its other branch is in progress, so the parent
+            must not be restarted.
+
+            Example:
+            task_4 - revert from task
+            task_3 - active descendant task
+            task_2 - child_task
+            task_1 - parent task
+
+            return from task_4, task_3 is restarted,
+            then task_2 is skipped and calls this method:
+
+                     task_1 (completed)
+                     /                \\
+              task_2 (skipped)    task_3 (active)
+                     \\                /
+                  task_4 (active, returned from)
+
+            task_1 is the parent of task_2 and has the active
+            descendant task_3, so task_1 is not restarted """
 
         for task in self._get_parent_tasks(child_task):
-            action_method, _ = self.execute_conditions(task)
-            if action_method:
-                action_method(
-                    task=task,
-                    is_returned=True,
-                )
+            if not self._active_descendant_exist(task):
+                action_method, _ = self.execute_conditions(task)
+                if action_method:
+                    action_method(
+                        task=task,
+                        is_returned=True,
+                    )
 
     def _start_next_tasks(
         self,
@@ -1525,36 +1568,57 @@ class WorkflowActionService:
             self.workflow.date_completed = None
             self.workflow.status = WorkflowStatus.RUNNING
             self.workflow.save(update_fields=['status', 'date_completed'])
-
-        for revert_to_task in revert_to_tasks:
-            action_method, by_condition = self.execute_conditions(
-                revert_to_task,
-            )
-            if action_method:
+        self._revert_from_tasks_ids = [e.id for e in revert_from_tasks]
+        try:
+            skip_actions = []
+            for revert_to_task in revert_to_tasks:
+                action_method, by_condition = self.execute_conditions(
+                    revert_to_task,
+                )
+                if action_method is None:
+                    continue
+                if action_method.__name__ == ConditionAction.SKIP_TASK:
+                    skip_actions.append(
+                        (action_method, revert_to_task, by_condition),
+                    )
+                    continue
                 action_method(
                     task=revert_to_task,
                     is_returned=True,
                     by_condition=by_condition,
                 )
 
-        for revert_to_task in revert_to_tasks:
-            self._deactivate_task(parent_task=revert_to_task)
+            if skip_actions:
+                # Run skip task chains at the end,
+                # as these chains can activate tasks
+                # that have active descendants.
+                for action_method, revert_to_task, by_cond in skip_actions:
+                    action_method(
+                        task=revert_to_task,
+                        is_returned=True,
+                        by_condition=by_cond,
+                    )
 
-        self.check_delay_workflow()
+            for revert_to_task in revert_to_tasks:
+                self._deactivate_task(parent_task=revert_to_task)
 
-        if (
-            WebHook.objects
-            .on_account(self.account.id)
-            .task_returned()
-            .exists()
-        ):
-            for revert_from_task in revert_from_tasks:
-                revert_from_task.refresh_from_db()
-                send_task_returned_webhook.delay(
-                    user_id=self.user.id,
-                    account_id=self.account.id,
-                    payload=revert_from_task.webhook_payload(),
-                )
+            self.check_delay_workflow()
+
+            if (
+                WebHook.objects
+                .on_account(self.account.id)
+                .task_returned()
+                .exists()
+            ):
+                for revert_from_task in revert_from_tasks:
+                    revert_from_task.refresh_from_db()
+                    send_task_returned_webhook.delay(
+                        user_id=self.user.id,
+                        account_id=self.account.id,
+                        payload=revert_from_task.webhook_payload(),
+                    )
+        finally:
+            self._revert_from_tasks_ids = None
 
     def revert(
         self,
