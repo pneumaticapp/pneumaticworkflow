@@ -594,7 +594,7 @@ def test__complete_workflow__webhook_exists__send_webhook(mocker):
     )
 
 
-def test_delay_task__set_delayed_save_fire_event(mocker):
+def test_start_delay_task__set_delayed_save_fire_event(mocker):
 
     # arrange
     account = create_test_account()
@@ -616,8 +616,9 @@ def test_delay_task__set_delayed_save_fire_event(mocker):
         '.task_delay',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+
     # act
-    service.delay_task(task=task, delay=delay)
+    service._start_delay_task(task=task, delay=delay)
 
     # assert
     task.refresh_from_db()
@@ -6446,9 +6447,9 @@ def test_start_task__no_performers__skip_and_fire_skip_event(mocker):
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -6482,7 +6483,7 @@ def test_start_task__no_performers__skip_and_fire_skip_event(mocker):
     )
     skip_for_starter_mock.assert_not_called()
     continue_workflow_mock.assert_not_called()
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -6532,9 +6533,9 @@ def test_start_task__no_performers_is_returned__start_prev_tasks(mocker):
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -6569,7 +6570,7 @@ def test_start_task__no_performers_is_returned__start_prev_tasks(mocker):
     )
     skip_for_starter_mock.assert_not_called()
     continue_workflow_mock.assert_not_called()
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -6619,9 +6620,9 @@ def test_start_task__performers_is_returned__continue_wf_returned(mocker):
         'src.processes.services.workflow_action.WorkflowActionService'
         '.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -6656,11 +6657,11 @@ def test_start_task__performers_is_returned__continue_wf_returned(mocker):
         task=task,
         is_returned=is_returned,
     )
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
-def test_start_task__performers_has_active_delay__delay_task(mocker):
+def test__start_task__performers_has_active_delay__delay_task(mocker):
 
     # arrange
     account = create_test_account()
@@ -6716,9 +6717,9 @@ def test_start_task__performers_has_active_delay__delay_task(mocker):
         'src.processes.services.workflow_action.Task.get_active_delay',
         return_value=delay,
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '.delay_task',
+        '._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
@@ -6750,7 +6751,7 @@ def test_start_task__performers_has_active_delay__delay_task(mocker):
     skip_for_starter_mock.assert_not_called()
     continue_workflow_mock.assert_not_called()
     get_active_delay_mock.assert_called_once()
-    delay_task_mock.assert_called_once_with(task=task, delay=delay)
+    start_delay_task_mock.assert_called_once_with(task=task, delay=delay)
     start_next_tasks_mock.assert_called_once_with()
 
 
@@ -6804,9 +6805,9 @@ def test_start_task__performers_no_delay__continue_workflow(mocker):
         'src.processes.services.workflow_action.WorkflowActionService'
         '.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -6842,7 +6843,7 @@ def test_start_task__performers_no_delay__continue_workflow(mocker):
         task=task,
         is_returned=is_returned,
     )
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -6910,9 +6911,9 @@ def test_start_task__inactive_task_field_value__insert_value(mocker, status):
         'src.processes.services.workflow_action.WorkflowActionService'
         '.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -6949,7 +6950,7 @@ def test_start_task__inactive_task_field_value__insert_value(mocker, status):
         task=task,
         is_returned=is_returned,
     )
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7008,9 +7009,9 @@ def test_start_task__field_value_blank__insert_null_value(mocker):
         'src.processes.services.workflow_action.WorkflowActionService'
         '.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7047,7 +7048,7 @@ def test_start_task__field_value_blank__insert_null_value(mocker):
         task=task,
         is_returned=is_returned,
     )
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7089,9 +7090,9 @@ def test_start_task__skip_for_starter_is_performer__skip(mocker):
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7121,7 +7122,7 @@ def test_start_task__skip_for_starter_is_performer__skip(mocker):
         is_returned=False,
     )
     continue_wf_mock.assert_not_called()
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7169,9 +7170,9 @@ def test_start_task__skip_for_starter_with_others_performers__skip(
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7201,7 +7202,7 @@ def test_start_task__skip_for_starter_with_others_performers__skip(
         is_returned=False,
     )
     continue_wf_mock.assert_not_called()
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7246,9 +7247,9 @@ def test_start_task__skip_for_starter_not_performer__continue(mocker):
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7276,7 +7277,7 @@ def test_start_task__skip_for_starter_not_performer__continue(mocker):
         task=task,
         is_returned=False,
     )
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7318,9 +7319,9 @@ def test_start_task__skip_for_starter_false__continue(mocker):
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7350,7 +7351,7 @@ def test_start_task__skip_for_starter_false__continue(mocker):
         task=task,
         is_returned=False,
     )
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7392,9 +7393,9 @@ def test_start_task__skip_for_starter_external_workflow__continue(mocker):
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7424,7 +7425,7 @@ def test_start_task__skip_for_starter_external_workflow__continue(mocker):
         task=task,
         is_returned=False,
     )
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7471,9 +7472,9 @@ def test_start_task__skip_for_starter_is_returned__skip(
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7499,7 +7500,7 @@ def test_start_task__skip_for_starter_is_returned__skip(
         is_returned=True,
     )
     continue_wf_mock.assert_not_called()
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7547,9 +7548,9 @@ def test_start_task__no_performers_and_skip_for_starter__skip_no_performers(
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7573,7 +7574,7 @@ def test_start_task__no_performers_and_skip_for_starter__skip_no_performers(
     skip_no_performers_mock.assert_called_once_with(task, is_returned=False)
     skip_for_starter_mock.assert_not_called()
     continue_wf_mock.assert_not_called()
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7625,9 +7626,9 @@ def test_start_task__skip_for_starter_rcba__continue(mocker):
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7657,7 +7658,7 @@ def test_start_task__skip_for_starter_rcba__continue(mocker):
         task=task,
         is_returned=False,
     )
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7707,9 +7708,9 @@ def test_start_task__skip_for_starter__rcba_only_starter__skip(
         'src.processes.services.workflow_action.'
         'WorkflowActionService.continue_workflow',
     )
-    delay_task_mock = mocker.patch(
+    start_delay_task_mock = mocker.patch(
         'src.processes.services.workflow_action.'
-        'WorkflowActionService.delay_task',
+        'WorkflowActionService._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.'
@@ -7739,7 +7740,7 @@ def test_start_task__skip_for_starter__rcba_only_starter__skip(
         is_returned=False,
     )
     continue_wf_mock.assert_not_called()
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
 
 
@@ -7920,9 +7921,9 @@ def test_start_task__skip_on_return_active_delay__end_delay_and_skip(mocker):
         'src.processes.services.workflow_action.'
         'WorkflowActionService.skip_task',
     )
-    delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.delay_task',
+    start_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowActionService._start_delay_task',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
@@ -7934,7 +7935,7 @@ def test_start_task__skip_on_return_active_delay__end_delay_and_skip(mocker):
     assert delay.end_date is not None
     assert task.get_active_delay() is None
     skip_task_mock.assert_called_once_with(task=task, is_returned=True)
-    delay_task_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
 
 
 def test__get_not_skipped_revert_task__start_action__return_task(mocker):

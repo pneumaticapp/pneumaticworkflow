@@ -880,7 +880,7 @@ class WorkflowActionService:
         ):
             self._complete_workflow()
 
-    def delay_task(self, task: Task, delay: Delay):
+    def _start_delay_task(self, task: Task, delay: Delay):
 
         """ Set the task delayed and start the delay countdown """
 
@@ -1138,7 +1138,7 @@ class WorkflowActionService:
         else:
             delay = task.get_active_delay()
             if delay:
-                self.delay_task(task=task, delay=delay)
+                self._start_delay_task(task=task, delay=delay)
                 self._start_next_tasks()
             else:
                 self.continue_workflow(task=task, is_returned=is_returned)
@@ -1459,7 +1459,7 @@ class WorkflowActionService:
 
     def _validate_revert_is_possible(
         self,
-        revert_to_tasks: Iterable[Task],
+        revert_to_tasks: List[Task],
     ):
 
         """ Return True if the workflow can return to any of the tasks
