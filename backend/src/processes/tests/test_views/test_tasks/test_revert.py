@@ -602,6 +602,65 @@ def test_revert__to_first_skipped_task__validation_error(api_client):
     assert task_1.status == TaskStatus.SKIPPED
 
 
+def test_revert__prev_task_skipped__start_task_before_skipped(api_client):
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=3,
+    )
+    task_2 = workflow.tasks.get(number=2)
+    task_2.status = TaskStatus.SKIPPED
+    task_2.save()
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Skip task 2',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='Yes',
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.SKIP_TASK,
+        order=0,
+    )
+    rule = Rule.objects.create(
+        condition=condition,
+    )
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='Yes',
+    )
+    api_client.token_authenticate(owner)
+    task_3 = workflow.tasks.get(number=3)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={
+            'comment': 'text_comment',
+        },
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1 = workflow.tasks.get(number=1)
+    assert task_1.status == TaskStatus.ACTIVE
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.PENDING
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.PENDING
+
+
 def test_revert__all_tasks_skipped__validation_error(api_client):
 
     # arrange
