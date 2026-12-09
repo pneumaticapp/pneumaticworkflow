@@ -9,6 +9,7 @@ from src.processes.enums import (
     PredicateOperator,
     PredicateType,
     TaskStatus,
+    WorkflowEventType,
     WorkflowStatus,
 )
 from src.processes.messages import workflow as messages
@@ -17,6 +18,7 @@ from src.processes.models.workflows.conditions import (
     Predicate,
     Rule,
 )
+from src.processes.models.workflows.event import WorkflowEvent
 from src.processes.models.workflows.fields import TaskField
 from src.processes.models.workflows.task import TaskPerformer
 from src.processes.services.exceptions import (
@@ -476,6 +478,68 @@ def test_revert__start_multiple_tasks__ok(api_client):
     assert task_2.status == TaskStatus.ACTIVE
     task_1.refresh_from_db()
     assert task_1.status == TaskStatus.ACTIVE
+
+
+@pytest.mark.parametrize('end_task_number', (1, 2))
+def test_revert__parallel_tasks_end_workflow__not_start_other_task(
+    end_task_number,
+    api_client,
+):
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_2.conditions.all().delete()
+    task_2.parents = []
+    task_2.save()
+    task_3 = workflow.tasks.get(number=3)
+    task_3.parents = [task_1.api_name, task_2.api_name]
+    task_3.save()
+    end_task, other_task = (
+        (task_1, task_2) if end_task_number == 1 else (task_2, task_1)
+    )
+    condition = Condition.objects.create(
+        task=end_task,
+        action=ConditionAction.END_WORKFLOW,
+        order=0,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.COMPLETED,
+        field_type=PredicateType.TASK,
+        field=other_task.api_name,
+        value=None,
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.DONE
+    assert workflow.date_completed is not None
+    task_1.refresh_from_db()
+    assert task_1.status != TaskStatus.ACTIVE
+    task_2.refresh_from_db()
+    assert task_2.status != TaskStatus.ACTIVE
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+    events = WorkflowEvent.objects.filter(workflow=workflow)
+    assert events.filter(
+        type=WorkflowEventType.ENDED_BY_CONDITION,
+    ).count() == 1
+    assert not events.filter(type=WorkflowEventType.TASK_START).exists()
 
 
 def test_revert__to_first_skipped_task__validation_error(api_client):

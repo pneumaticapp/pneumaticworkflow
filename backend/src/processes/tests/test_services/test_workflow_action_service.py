@@ -8901,14 +8901,13 @@ def test__return_workflow_to_task__skip_action__call_last(mocker):
     actions_mock = mocker.Mock()
     actions_mock.skip_task.__name__ = ConditionAction.SKIP_TASK
     actions_mock.start_task.__name__ = ConditionAction.START_TASK
-    actions_mock.end_process.__name__ = ConditionAction.END_WORKFLOW
     execute_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
         side_effect=[
             (actions_mock.skip_task, True),
             (actions_mock.start_task, False),
-            (actions_mock.end_process, True),
+            (actions_mock.start_task, False),
         ],
     )
     deactivate_task_mock = mocker.patch(
@@ -8943,10 +8942,10 @@ def test__return_workflow_to_task__skip_action__call_last(mocker):
             is_returned=True,
             by_condition=False,
         ),
-        mocker.call.end_process(
+        mocker.call.start_task(
             task=task_3,
             is_returned=True,
-            by_condition=True,
+            by_condition=False,
         ),
         mocker.call.skip_task(
             task=task_1,
@@ -9103,6 +9102,78 @@ def test__return_workflow_to_task__end_workflow__skip_next_actions(mocker):
     workflow.refresh_from_db()
     assert workflow.status == WorkflowStatus.DONE
     start_task_mock.assert_not_called()
+    assert deactivate_task_mock.call_count == 2
+    deactivate_task_mock.assert_has_calls(
+        [
+            mocker.call(parent_task=task_1),
+            mocker.call(parent_task=task_2),
+        ],
+        any_order=True,
+    )
+    check_delay_workflow_mock.assert_called_once_with()
+    send_task_returned_webhook_mock.assert_not_called()
+
+
+def test__return_workflow_to_task__end_workflow_last__skip_prev_actions(
+    mocker,
+):
+
+    """ End workflow on the last target, previous targets not started """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=3)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    condition = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.END_WORKFLOW,
+        order=0,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.COMPLETED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    start_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.start_task',
+        __name__=ConditionAction.START_TASK,
+    )
+    deactivate_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._deactivate_task',
+    )
+    check_delay_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.check_delay_workflow',
+    )
+    send_task_returned_webhook_mock = mocker.patch(
+        'src.processes.services.workflow_action.send_task_returned_'
+        'webhook.delay',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    revert_from_tasks = (task_3,)
+    revert_to_tasks = (task_1, task_2)
+
+    # act
+    service._return_workflow_to_task(
+        revert_from_tasks=revert_from_tasks,
+        revert_to_tasks=revert_to_tasks,
+    )
+
+    # assert
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.DONE
+    assert workflow.date_completed is not None
+    start_task_mock.assert_not_called()
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
     assert deactivate_task_mock.call_count == 2
     deactivate_task_mock.assert_has_calls(
         [

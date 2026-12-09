@@ -1570,6 +1570,8 @@ class WorkflowActionService:
             self.workflow.save(update_fields=['status', 'date_completed'])
         self._revert_from_tasks_ids = [e.id for e in revert_from_tasks]
         try:
+            end_actions = []
+            start_actions = []
             skip_actions = []
             for revert_to_task in revert_to_tasks:
                 action_method, by_condition = self.execute_conditions(
@@ -1577,11 +1579,24 @@ class WorkflowActionService:
                 )
                 if action_method is None:
                     continue
-                if action_method.__name__ == ConditionAction.SKIP_TASK:
-                    skip_actions.append(
-                        (action_method, revert_to_task, by_condition),
-                    )
-                    continue
+                action = (action_method, revert_to_task, by_condition)
+                if action_method.__name__ == ConditionAction.END_WORKFLOW:
+                    end_actions.append(action)
+                elif action_method.__name__ == ConditionAction.SKIP_TASK:
+                    skip_actions.append(action)
+                else:
+                    start_actions.append(action)
+
+            if end_actions:
+                # End workflow has priority over other targets:
+                # they must not be started in a completed workflow.
+                actions = end_actions[:1]
+            else:
+                # Run skip task chains at the end,
+                # as these chains can activate tasks
+                # that have active descendants.
+                actions = start_actions + skip_actions
+            for action_method, revert_to_task, by_condition in actions:
                 action_method(
                     task=revert_to_task,
                     is_returned=True,
@@ -1589,19 +1604,6 @@ class WorkflowActionService:
                 )
                 if self.workflow.is_completed:
                     break
-
-            if skip_actions and not self.workflow.is_completed:
-                # Run skip task chains at the end,
-                # as these chains can activate tasks
-                # that have active descendants.
-                for action_method, revert_to_task, by_cond in skip_actions:
-                    action_method(
-                        task=revert_to_task,
-                        is_returned=True,
-                        by_condition=by_cond,
-                    )
-                    if self.workflow.is_completed:
-                        break
 
             for revert_to_task in revert_to_tasks:
                 self._deactivate_task(parent_task=revert_to_task)
