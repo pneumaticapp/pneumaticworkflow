@@ -327,9 +327,7 @@ class WorkflowActionService:
             reset urgency, send notification and webhook """
 
         for task in self.workflow.tasks.delayed():
-            delay = task.get_active_delay()
-            delay.end_date = timezone.now()
-            delay.save(update_fields=['end_date'])
+            self._end_delay_task(task)
             task.status = TaskStatus.ACTIVE
             task.save(update_fields=['status'])
 
@@ -593,10 +591,7 @@ class WorkflowActionService:
         task_start_event_already_exist = (
             not is_returned and bool(task.date_started)
         )
-        delay = task.get_active_delay()
-        if delay:
-            delay.end_date = timezone.now()
-            delay.save(update_fields=['end_date'])
+        self._end_delay_task(task)
         task_service = TaskService(
             instance=task,
             user=self.user,
@@ -895,6 +890,13 @@ class WorkflowActionService:
         )
         AuditEventService.task_delay(task=task)
 
+    def _end_delay_task(self, task: Task):
+
+        delay = task.get_active_delay()
+        if delay:
+            delay.end_date = timezone.now()
+            delay.save(update_fields=['end_date'])
+
     def _task_skip_for_starter(
         self,
         task: Task,
@@ -1049,10 +1051,7 @@ class WorkflowActionService:
                 self.check_delay_workflow()
             return False
 
-        delay = task.get_active_delay()
-        if delay:
-            delay.end_date = timezone.now()
-            delay.save(update_fields=['end_date'])
+        self._end_delay_task(task)
         self._send_task_deleted(task=task)
         self._task_skip_for_starter(task=task, is_returned=False)
         self.check_delay_workflow()
@@ -1096,10 +1095,7 @@ class WorkflowActionService:
             otherwise delay or activate it """
 
         if is_returned and task.skip_on_return:
-            delay = task.get_active_delay()
-            if delay:
-                delay.end_date = timezone.now()
-                delay.save(update_fields=['end_date'])
+            self._end_delay_task(task)
             self.skip_task(task=task, is_returned=True)
             return
 
