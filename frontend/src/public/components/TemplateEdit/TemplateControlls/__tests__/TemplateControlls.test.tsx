@@ -250,3 +250,61 @@ describe('TemplateControlls — FIRST STEP DELETE toggle', () => {
     expect(await screen.findByText(formatMsg('templates.first-step-delete-tooltip'))).toBeInTheDocument();
   });
 });
+
+describe('TemplateControlls — FIRST STEP DELETE toggle', () => {
+  const makeProps = (overrides: Partial<ITemplateControllsProps> = {}) => ({
+    template: getTemplate('5'),
+    templateStatus: ETemplateStatus.Saved,
+    isSubscribed: false,
+    cloneTemplate: jest.fn(),
+    patchTemplate: jest.fn(),
+    deleteTemplate: jest.fn(),
+    openRunWorkflowModal: jest.fn(),
+    onTemplateDeleted: jest.fn(),
+    ...overrides,
+  });
+
+  const formatMsg = (id: string) => intlMock.formatMessage({ id });
+
+  it('enables starterCanDelete via patchTemplate when clicking disabled switch', () => {
+    const patchTemplate = jest.fn();
+    const template = { ...getTemplate('5'), starterCanDelete: false };
+
+    render(React.createElement(TemplateControlls, makeProps({ template, patchTemplate })));
+
+    const switches = screen.getAllByRole('switch');
+    const firstStepDeleteSwitch = switches[switches.length - 1];
+
+    expect(firstStepDeleteSwitch).toHaveAttribute('aria-checked', 'false');
+
+    userEvent.click(firstStepDeleteSwitch);
+
+    expect(patchTemplate).toHaveBeenCalledTimes(1);
+    expect(patchTemplate).toHaveBeenCalledWith({ changedFields: { starterCanDelete: true } });
+  });
+
+  it('disables starterCanDelete via patchTemplate when clicking enabled switch', () => {
+    const patchTemplate = jest.fn();
+    const template = { ...getTemplate('5'), starterCanDelete: true };
+
+    render(React.createElement(TemplateControlls, makeProps({ template, patchTemplate })));
+
+    const switches = screen.getAllByRole('switch');
+    const firstStepDeleteSwitch = switches[switches.length - 1];
+
+    expect(firstStepDeleteSwitch).toHaveAttribute('aria-checked', 'true');
+
+    userEvent.click(firstStepDeleteSwitch);
+
+    expect(patchTemplate).toHaveBeenCalledTimes(1);
+    expect(patchTemplate).toHaveBeenCalledWith({ changedFields: { starterCanDelete: false } });
+  });
+
+  it('shows explanation tooltip when hovering FIRST STEP DELETE label', async () => {
+    render(React.createElement(TemplateControlls, makeProps()));
+
+    userEvent.hover(screen.getByText('templates.first-step-delete'));
+
+    expect(await screen.findByText(formatMsg('templates.first-step-delete-tooltip'))).toBeInTheDocument();
+  });
+});

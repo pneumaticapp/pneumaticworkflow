@@ -810,6 +810,45 @@ class WorkflowActionService:
                     by_complete_task=by_complete_task,
                 )
 
+    def _start_target_tasks(
+        self,
+        target_tasks: Iterable[Task],
+    ):
+        end_actions = []
+        start_actions = []
+        skip_actions = []
+        for revert_to_task in target_tasks:
+            action_method, by_condition = self.execute_conditions(
+                revert_to_task,
+            )
+            if action_method is None:
+                continue
+            action = (action_method, revert_to_task, by_condition)
+            if action_method.__name__ == ConditionAction.END_WORKFLOW:
+                end_actions.append(action)
+            elif action_method.__name__ == ConditionAction.SKIP_TASK:
+                skip_actions.append(action)
+            else:
+                start_actions.append(action)
+
+        if end_actions:
+            # End workflow has priority over other targets:
+            # they must not be started in a completed workflow.
+            actions = end_actions[:1]
+        else:
+            # Run skip task chains at the end,
+            # as these chains can activate tasks
+            # that have active descendants.
+            actions = start_actions + skip_actions
+        for action_method, revert_to_task, by_condition in actions:
+            action_method(
+                task=revert_to_task,
+                is_returned=True,
+                by_condition=by_condition,
+            )
+            if self.workflow.is_completed:
+                break
+
     def update_tasks_status(self):
 
         """ Re-evaluate conditions of not finished tasks and
@@ -1493,6 +1532,34 @@ class WorkflowActionService:
                 task_data=task_data,
             )
 
+    def _reset_task_to_pending(self, task: Task):
+
+        """ Notify performers that the started task is removed,
+            set it pending and reset performers completion """
+
+        if (
+            task.is_active
+            or task.is_completed
+            or task.is_delayed
+        ):
+            self._send_task_deleted(task)
+        task.date_started = None
+        task.date_completed = None
+        task.status = TaskStatus.PENDING
+        task.save(
+            update_fields=[
+                'date_started',
+                'date_completed',
+                'status',
+            ],
+        )
+        (
+            TaskPerformer.objects
+            .filter(task=task)
+            .exclude_directly_deleted()
+            .update(is_completed=False, date_completed=None)
+        )
+
     def _deactivate_task(self, parent_task: Task):
 
         """ Recursively return started child tasks to pending,
@@ -1524,28 +1591,7 @@ class WorkflowActionService:
                         end_date=None,
                         estimated_end_date=None,
                     )
-                if (
-                    task.is_active
-                    or task.is_completed
-                    or task.is_delayed
-                ):
-                    self._send_task_deleted(task)
-                task.date_started = None
-                task.date_completed = None
-                task.status = TaskStatus.PENDING
-                task.save(
-                    update_fields=[
-                        'date_started',
-                        'date_completed',
-                        'status',
-                    ],
-                )
-                (
-                    TaskPerformer.objects
-                    .filter(task=task)
-                    .exclude_directly_deleted()
-                    .update(is_completed=False, date_completed=None)
-                )
+                self._reset_task_to_pending(task)
                 deactivated_tasks.append(task)
             elif action_method.__name__ == ConditionAction.SKIP_TASK:
                 # Child tasks can be active
@@ -1568,47 +1614,14 @@ class WorkflowActionService:
             self.workflow.status = WorkflowStatus.RUNNING
             self.workflow.save(update_fields=['status', 'date_completed'])
         self._revert_from_tasks_ids = [e.id for e in revert_from_tasks]
+        webhooks = WebHook.objects.on_account(self.account.id).task_returned()
         try:
-            skip_actions = []
-            for revert_to_task in revert_to_tasks:
-                action_method, by_condition = self.execute_conditions(
-                    revert_to_task,
-                )
-                if action_method is None:
-                    continue
-                if action_method.__name__ == ConditionAction.SKIP_TASK:
-                    skip_actions.append(
-                        (action_method, revert_to_task, by_condition),
-                    )
-                    continue
-                action_method(
-                    task=revert_to_task,
-                    is_returned=True,
-                    by_condition=by_condition,
-                )
-
-            if skip_actions:
-                # Run skip task chains at the end,
-                # as these chains can activate tasks
-                # that have active descendants.
-                for action_method, revert_to_task, by_cond in skip_actions:
-                    action_method(
-                        task=revert_to_task,
-                        is_returned=True,
-                        by_condition=by_cond,
-                    )
-
+            self._start_target_tasks(revert_to_tasks)
             for revert_to_task in revert_to_tasks:
                 self._deactivate_task(parent_task=revert_to_task)
 
             self.check_delay_workflow()
-
-            if (
-                WebHook.objects
-                .on_account(self.account.id)
-                .task_returned()
-                .exists()
-            ):
+            if webhooks.exists():
                 for revert_from_task in revert_from_tasks:
                     revert_from_task.refresh_from_db()
                     send_task_returned_webhook.delay(
