@@ -10,7 +10,6 @@ from src.processes.models.templates.fieldset import FieldsetTemplate
 from src.processes.serializers.templates.template import TemplateSerializer
 from src.processes.messages.fieldset import (
     MSG_FS_0013,
-    MSG_FS_0014,
     MSG_FS_0015,
     MSG_FS_0016,
 )
@@ -2890,14 +2889,15 @@ def test_update__duplicate_fieldset_rule_api_name__validation_error(
 
     # assert
     assert response.status_code == 400
-    message = MSG_FS_0014(
+    fs_api_name = 'fs-task'
+    message = MSG_FS_0013(
         name=task.name,
-        api_name=fs_rule_api_name,
+        api_name=fs_api_name,
     )
     assert response.data['code'] == ErrorCode.VALIDATION_ERROR
     assert response.data['message'] == message
     assert response.data['details']['reason'] == message
-    assert response.data['details']['api_name'] == fs_rule_api_name
+    assert response.data['details']['api_name'] == fs_api_name
 
 
 def test_update__duplicate_fieldset_field_api_name__validation_error(

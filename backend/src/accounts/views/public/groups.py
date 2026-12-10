@@ -30,7 +30,7 @@ from src.processes.permissions import PublicTemplatePermission
         description=with_access_text(
             'Lists groups on the account identified by '
             'the public/embedded template token. '
-            'Use X-Public-Authorization: Token <token>. '
+            'Use X-Public-Authorization: Token {token}. '
             'Order by name; prefix with - to reverse. '
             'Default ordering is name. '
             + LIMIT_OFFSET_LEGACY_NOTE,

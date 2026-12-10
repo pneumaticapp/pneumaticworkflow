@@ -437,6 +437,7 @@ class WorkflowService(
                 UrgentService.resolve(
                     workflow=self.instance,
                     user=self.user,
+                    auth_type=self.auth_type,
                 )
         return self.instance
 

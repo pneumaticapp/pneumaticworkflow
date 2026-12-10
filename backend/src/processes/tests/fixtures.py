@@ -1008,7 +1008,7 @@ def create_test_shared_fieldset(
             account=account,
             api_name=f'{fieldset.api_name}-group-and-1',
             operator=rule_operator,
-            value=rule_value,
+            value=rule_value or '100',
         )
     if rule_operator == FieldSetRuleOperator.SUM_EQUAL:
         field_type = FieldType.NUMBER

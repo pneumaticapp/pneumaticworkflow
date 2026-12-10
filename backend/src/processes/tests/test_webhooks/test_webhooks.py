@@ -918,6 +918,7 @@ def test_send_task_completed_webhook__with_fieldsets__ok(
                 'status': WorkflowStatus.DONE,
                 'description': None,
                 'finalizable': False,
+                'starter_can_delete': False,
                 'is_external': False,
                 'is_urgent': False,
                 'is_read_only_viewer': False,

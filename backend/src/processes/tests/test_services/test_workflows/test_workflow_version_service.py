@@ -1552,11 +1552,15 @@ class TestWorkflowUpdateVersionService:
 
         # Set kickoff value that would fail future validator
         kickoff = workflow.kickoff_instance
-        kickoff_field = kickoff.output.get(
+        kickoff_field = TaskField.objects.create(
+            type=FieldType.NUMBER,
+            name='Amount',
             api_name=amount_ft.api_name,
+            kickoff=kickoff,
+            workflow=workflow,
+            account=account,
+            value='5',
         )
-        kickoff_field.value = '5'
-        kickoff_field.save(update_fields=['value'])
 
         # Add a validator ruleset to the template field
         rs_tpl = FieldTemplateRuleSet.objects.create(
