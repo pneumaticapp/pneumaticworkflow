@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Iterable, List, Optional, Set, Tuple
 
 from django.contrib.auth import get_user_model
@@ -158,33 +158,15 @@ class WorkflowActionService:
         with transaction.atomic():
             self.workflow.status = WorkflowStatus.DELAYED
             self.workflow.save(update_fields=['status'])
-            now = timezone.now()
-            duration = date - now
+            start_date = timezone.now()
+            duration = date - start_date
             delay = None  # Crutch
             for task in self.workflow.tasks.active():
-                task.status = TaskStatus.DELAYED
-                task.save(update_fields=['status'])
-                delay = task.get_active_delay()
-
-                if delay:
-                    delay.directly_status = DirectlyStatus.CREATED
-                    delay.duration = duration
-                    delay.start_date = now
-                    delay.save(
-                        update_fields=[
-                            'duration',
-                            'start_date',
-                            'directly_status',
-                        ],
-                    )
-                else:
-                    delay = Delay.objects.create(
-                        task=task,
-                        duration=duration,
-                        start_date=now,
-                        directly_status=DirectlyStatus.CREATED,
-                        workflow=self.workflow,
-                    )
+                delay = self._create_delay_task(
+                    task=task,
+                    duration=duration,
+                    start_date=start_date,
+                )
                 recipients = self._get_incompleted_recipients(
                     task=task,
                     user_type=UserType.USER,
@@ -890,12 +872,71 @@ class WorkflowActionService:
         )
         AuditEventService.task_delay(task=task)
 
-    def _end_delay_task(self, task: Task):
+    def _create_delay_task(
+        self,
+        task: Task,
+        duration: timedelta,
+        start_date: datetime,
+    ) -> Delay:
 
+        task.status = TaskStatus.DELAYED
+        task.save(update_fields=['status'])
         delay = task.get_active_delay()
+
+        if delay:
+            delay.directly_status = DirectlyStatus.CREATED
+            delay.duration = duration
+            delay.start_date = start_date
+            delay.save(
+                update_fields=[
+                    'duration',
+                    'start_date',
+                    'directly_status',
+                ],
+            )
+        else:
+            delay = Delay.objects.create(
+                task=task,
+                duration=duration,
+                start_date=start_date,
+                directly_status=DirectlyStatus.CREATED,
+                workflow=self.workflow,
+            )
+        return delay
+
+    def _end_delay_task(
+        self,
+        task: Task,
+        delay: Optional[Delay] = None,
+    ):
+
+        delay = delay or task.get_active_delay()
         if delay:
             delay.end_date = timezone.now()
             delay.save(update_fields=['end_date'])
+
+    def _reset_delay(self, task: Task):
+        if task.is_delayed:
+            delay = task.get_active_delay()
+            if delay:
+                if delay.directly_status == DirectlyStatus.NO_STATUS:
+                    # Reset delay from template
+                    delay.estimated_end_date = None
+                    delay.start_date = None
+                    delay.end_date = None
+                    delay.save()
+                else:
+                    # Reset directly created delay
+                    self._end_delay_task(task=task, delay=delay)
+        else:
+            # Reset delay from template
+            task.delay_set.filter(
+                directly_status=DirectlyStatus.NO_STATUS,
+            ).update(
+                start_date=None,
+                end_date=None,
+                estimated_end_date=None,
+            )
 
     def _task_skip_for_starter(
         self,
@@ -1571,23 +1612,7 @@ class WorkflowActionService:
             action_method, _ = self.execute_conditions(task)
             if action_method is None:
                 # Start task condition not completed
-                if task.is_delayed:
-                    delay = task.get_active_delay()
-                    if delay:
-                        if delay.directly_status:
-                            delay.end_date = timezone.now()
-                            delay.save(update_fields=['end_date'])
-                        else:
-                            task.reset_delay(delay)
-                else:
-                    # Reset delay from template
-                    task.delay_set.filter(
-                        directly_status=DirectlyStatus.NO_STATUS,
-                    ).update(
-                        start_date=None,
-                        end_date=None,
-                        estimated_end_date=None,
-                    )
+                self._reset_delay(task)
                 self._reset_task_to_pending(task)
                 deactivated_tasks.append(task)
             elif action_method.__name__ == ConditionAction.SKIP_TASK:
