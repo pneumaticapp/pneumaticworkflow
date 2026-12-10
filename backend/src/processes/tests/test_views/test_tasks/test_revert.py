@@ -9,6 +9,7 @@ from src.processes.enums import (
     PredicateOperator,
     PredicateType,
     TaskStatus,
+    WorkflowEventType,
     WorkflowStatus,
 )
 from src.processes.messages import workflow as messages
@@ -17,6 +18,7 @@ from src.processes.models.workflows.conditions import (
     Predicate,
     Rule,
 )
+from src.processes.models.workflows.event import WorkflowEvent
 from src.processes.models.workflows.fields import TaskField
 from src.processes.models.workflows.task import TaskPerformer
 from src.processes.services.exceptions import (
@@ -478,6 +480,68 @@ def test_revert__start_multiple_tasks__ok(api_client):
     assert task_1.status == TaskStatus.ACTIVE
 
 
+@pytest.mark.parametrize('end_task_number', (1, 2))
+def test_revert__parallel_tasks_end_workflow__not_start_other_task(
+    end_task_number,
+    api_client,
+):
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_2.conditions.all().delete()
+    task_2.parents = []
+    task_2.save()
+    task_3 = workflow.tasks.get(number=3)
+    task_3.parents = [task_1.api_name, task_2.api_name]
+    task_3.save()
+    end_task, other_task = (
+        (task_1, task_2) if end_task_number == 1 else (task_2, task_1)
+    )
+    condition = Condition.objects.create(
+        task=end_task,
+        action=ConditionAction.END_WORKFLOW,
+        order=0,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.COMPLETED,
+        field_type=PredicateType.TASK,
+        field=other_task.api_name,
+        value=None,
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.DONE
+    assert workflow.date_completed is not None
+    task_1.refresh_from_db()
+    assert task_1.status != TaskStatus.ACTIVE
+    task_2.refresh_from_db()
+    assert task_2.status != TaskStatus.ACTIVE
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+    events = WorkflowEvent.objects.filter(workflow=workflow)
+    assert events.filter(
+        type=WorkflowEventType.ENDED_BY_CONDITION,
+    ).count() == 1
+    assert not events.filter(type=WorkflowEventType.TASK_START).exists()
+
+
 def test_revert__to_first_skipped_task__validation_error(api_client):
 
     # arrange
@@ -536,6 +600,65 @@ def test_revert__to_first_skipped_task__validation_error(api_client):
     assert task_2.status == TaskStatus.ACTIVE
     task_1.refresh_from_db()
     assert task_1.status == TaskStatus.SKIPPED
+
+
+def test_revert__prev_task_skipped__start_task_before_skipped(api_client):
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=3,
+    )
+    task_2 = workflow.tasks.get(number=2)
+    task_2.status = TaskStatus.SKIPPED
+    task_2.save()
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Skip task 2',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='Yes',
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.SKIP_TASK,
+        order=0,
+    )
+    rule = Rule.objects.create(
+        condition=condition,
+    )
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='Yes',
+    )
+    api_client.token_authenticate(owner)
+    task_3 = workflow.tasks.get(number=3)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={
+            'comment': 'text_comment',
+        },
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1 = workflow.tasks.get(number=1)
+    assert task_1.status == TaskStatus.ACTIVE
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.PENDING
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.PENDING
 
 
 def test_revert__all_tasks_skipped__validation_error(api_client):
@@ -766,6 +889,356 @@ def test_revert__chain_skip_on_return_to_first_task__validation_error(
     assert task_2.status == TaskStatus.COMPLETED
     task_3.refresh_from_db()
     assert task_3.status == TaskStatus.ACTIVE
+
+
+def test_revert__merge_task_with_skipped_branch_2__return_to_task_3(
+    api_client,
+):
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=4,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    field = TaskField.objects.create(
+        task=task_1,
+        name='Choice',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='0',
+        account=owner.account,
+    )
+
+    # Task 2 is skipped if "0" selected
+    condition_2 = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule_2 = Rule.objects.create(condition=condition_2)
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='0',
+    )
+
+    # Task 3 starts after task 1 and is skipped if "1" selected
+    task_3.conditions.all().delete()
+    task_3.parents = [task_1.api_name]
+    task_3.save(update_fields=['parents'])
+    start_condition_3 = Condition.objects.create(
+        task=task_3,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    start_rule_3 = Rule.objects.create(condition=start_condition_3)
+    Predicate.objects.create(
+        rule=start_rule_3,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    skip_condition_3 = Condition.objects.create(
+        task=task_3,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    skip_rule_3 = Rule.objects.create(condition=skip_condition_3)
+    Predicate.objects.create(
+        rule=skip_rule_3,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='1',
+    )
+
+    # Task 4 starts after tasks 2 and 3
+    task_4.conditions.all().delete()
+    task_4.parents = [task_2.api_name, task_3.api_name]
+    task_4.save(update_fields=['parents'])
+    condition_4 = Condition.objects.create(
+        task=task_4,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_4 = Rule.objects.create(condition=condition_4)
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_2.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_3.api_name,
+        value=None,
+    )
+
+    task_2.status = TaskStatus.SKIPPED
+    task_2.save(update_fields=['status'])
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_4.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status != TaskStatus.ACTIVE
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.PENDING
+
+
+def test_revert__merge_task_with_skipped_branch_3__return_to_task_2(
+    api_client,
+):
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=4,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    field = TaskField.objects.create(
+        task=task_1,
+        name='Choice',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='1',
+        account=owner.account,
+    )
+
+    # Task 2 is skipped if "0" selected
+    condition_2 = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule_2 = Rule.objects.create(condition=condition_2)
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='0',
+    )
+
+    # Task 3 starts after task 1 and is skipped if "1" selected
+    task_3.conditions.all().delete()
+    task_3.parents = [task_1.api_name]
+    task_3.save(update_fields=['parents'])
+    start_condition_3 = Condition.objects.create(
+        task=task_3,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    start_rule_3 = Rule.objects.create(condition=start_condition_3)
+    Predicate.objects.create(
+        rule=start_rule_3,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    skip_condition_3 = Condition.objects.create(
+        task=task_3,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    skip_rule_3 = Rule.objects.create(condition=skip_condition_3)
+    Predicate.objects.create(
+        rule=skip_rule_3,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='1',
+    )
+
+    # Task 4 starts after tasks 2 and 3
+    task_4.conditions.all().delete()
+    task_4.parents = [task_2.api_name, task_3.api_name]
+    task_4.save(update_fields=['parents'])
+    condition_4 = Condition.objects.create(
+        task=task_4,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_4 = Rule.objects.create(condition=condition_4)
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_2.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_3.api_name,
+        value=None,
+    )
+
+    task_3.status = TaskStatus.SKIPPED
+    task_3.save(update_fields=['status'])
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_4.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.ACTIVE
+    task_3.refresh_from_db()
+    assert task_3.status != TaskStatus.ACTIVE
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.PENDING
+
+
+def test_revert__skipped_branch_and_deep_branch__return_to_task_4(
+    api_client,
+):
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=5,
+        active_task_number=5,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_5 = workflow.tasks.get(number=5)
+    field = TaskField.objects.create(
+        task=task_1,
+        name='Choice',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='0',
+        account=owner.account,
+    )
+
+    # Task 2 is skipped if "0" selected
+    condition_2 = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule_2 = Rule.objects.create(condition=condition_2)
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='0',
+    )
+
+    # Task 3 starts after task 1, task 4 starts after task 3
+    task_3.conditions.all().delete()
+    task_3.parents = [task_1.api_name]
+    task_3.save(update_fields=['parents'])
+    condition_3 = Condition.objects.create(
+        task=task_3,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_3 = Rule.objects.create(condition=condition_3)
+    Predicate.objects.create(
+        rule=rule_3,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+
+    # Task 5 starts after tasks 2 and 4
+    task_5.conditions.all().delete()
+    task_5.parents = [task_2.api_name, task_4.api_name]
+    task_5.save(update_fields=['parents'])
+    condition_5 = Condition.objects.create(
+        task=task_5,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_5 = Rule.objects.create(condition=condition_5)
+    Predicate.objects.create(
+        rule=rule_5,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_2.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_5,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_4.api_name,
+        value=None,
+    )
+
+    task_2.status = TaskStatus.SKIPPED
+    task_2.save(update_fields=['status'])
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_5.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status != TaskStatus.ACTIVE
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.COMPLETED
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.ACTIVE
+    task_5.refresh_from_db()
+    assert task_5.status == TaskStatus.PENDING
 
 
 def test_complete__next_task_skip_on_return__start_next_task(api_client):

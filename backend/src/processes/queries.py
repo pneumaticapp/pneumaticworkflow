@@ -1,7 +1,7 @@
 # ruff: noqa: PLC0415
 from ast import literal_eval
 from datetime import datetime
-from typing import List, Optional, Tuple
+from typing import Iterable, List, Optional, Tuple
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -2669,4 +2669,62 @@ class GetTaskPerformersQuery(SqlQueryObject):
         ) as users_performers
         {self._get_where()}
         ORDER BY id
+        """, self.params
+
+
+class GetActiveDescendantQuery(SqlQueryObject):
+
+    """ Find any active or delayed task,
+        except the passed revert from task ids,
+        that is a descendant of the passed task api name (by "parents")
+        in the workflow.
+
+        Returns a row only if such task exists """
+
+    def __init__(
+        self,
+        workflow_id: int,
+        task_api_name: str,
+        revert_from_tasks_ids: Optional[Iterable[int]],
+    ):
+        self.revert_from_tasks_ids = revert_from_tasks_ids
+        self.params = {
+            'workflow_id': workflow_id,
+            'task_api_name': task_api_name,
+        }
+
+    def _get_filter_by_tasks(self):
+        if self.revert_from_tasks_ids:
+            result, params = self._to_sql_list(
+                self.revert_from_tasks_ids,
+                prefix='task_id',
+            )
+            self.params.update(params)
+            return f"AND id NOT IN {result}"
+        return ""
+
+    def get_sql(self) -> Tuple[str, dict]:
+
+        return f"""
+            WITH RECURSIVE descendants AS (
+              SELECT pt.id, pt.api_name, pt.status
+              FROM processes_task pt
+              WHERE pt.workflow_id = %(workflow_id)s
+                AND pt.is_deleted IS FALSE
+                AND %(task_api_name)s = ANY(pt.parents)
+
+              UNION
+
+              SELECT pt.id, pt.api_name, pt.status
+              FROM processes_task pt
+              JOIN descendants d ON d.api_name = ANY(pt.parents)
+              WHERE pt.workflow_id = %(workflow_id)s
+                AND pt.is_deleted IS FALSE
+            )
+            SELECT 1
+            FROM descendants
+            WHERE
+              status IN ('{TaskStatus.ACTIVE}', '{TaskStatus.DELAYED}')
+              {self._get_filter_by_tasks()}
+            LIMIT 1
         """, self.params
