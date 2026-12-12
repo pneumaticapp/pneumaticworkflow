@@ -695,7 +695,8 @@ class WorkflowActionService:
             GuestJWTAuthService.delete_task_guest_cache(
                 task_id=task_id,
             )
-        self._start_next_tasks()
+        if not is_returned:
+            self._start_next_tasks()
 
     def _get_parent_tasks(self, task: Task):
 
@@ -810,15 +811,7 @@ class WorkflowActionService:
             else:
                 start_actions.append(action)
 
-        if end_actions:
-            # End workflow has priority over other targets:
-            # they must not be started in a completed workflow.
-            actions = end_actions[:1]
-        else:
-            # Run skip task chains at the end,
-            # as these chains can activate tasks
-            # that have active descendants.
-            actions = start_actions + skip_actions
+        actions = start_actions + skip_actions + end_actions
         for action_method, revert_to_task, by_condition in actions:
             action_method(
                 task=revert_to_task,
@@ -1638,9 +1631,15 @@ class WorkflowActionService:
         self._revert_from_tasks_ids = [e.id for e in revert_from_tasks]
         webhooks = WebHook.objects.on_account(self.account.id).task_returned()
         try:
+            for task in revert_from_tasks:
+                self._reset_delay(task)
+                self._reset_task_to_pending(task)
             self._start_target_tasks(revert_to_tasks)
             for revert_to_task in revert_to_tasks:
                 self._deactivate_task(parent_task=revert_to_task)
+
+            if not self.workflow.is_completed:
+                self._start_next_tasks()
 
             self.check_delay_workflow()
             if webhooks.exists():
