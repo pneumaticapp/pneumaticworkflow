@@ -198,3 +198,4 @@ MSG_PW_0094 = _(
 MSG_PW_0095 = _(
     'Only workflow owners can change this task',
 )
+MSG_PW_0096 = _('Validation rule failed.')
