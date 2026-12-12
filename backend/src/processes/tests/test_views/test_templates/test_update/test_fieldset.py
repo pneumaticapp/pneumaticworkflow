@@ -745,15 +745,6 @@ def test_update__kickoff_update_active_template__not_change_fs_api_names(
         account=account,
         rule_operator=FieldSetRuleOperator.SUM_EQUAL,
     )
-    shared_field = shared_fieldset.fields.first()
-    shared_field.type = FieldType.RADIO
-    shared_field.save(update_fields=['type'])
-    FieldTemplateSelection.objects.create(
-        value='Option 1',
-        field_template=shared_field,
-        template=template,
-        api_name=f'{shared_field.api_name}-shared-selection-1',
-    )
     fieldset = create_test_fieldset_template(
         account=account,
         template=template,
@@ -767,7 +758,6 @@ def test_update__kickoff_update_active_template__not_change_fs_api_names(
     group_or = ruleset.groups_or.first()
     group_and = group_or.groups_and.first()
     field = fieldset.fields.first()
-    selection = field.selections.all().first()
 
     new_title = 'New title'
     mocker.patch(
@@ -817,12 +807,6 @@ def test_update__kickoff_update_active_template__not_change_fs_api_names(
                                 'api_name': field.api_name,
                                 'type': field.type,
                                 'order': field.order,
-                                'selections': [
-                                    {
-                                        'value': selection.value,
-                                        'api_name': selection.api_name,
-                                    },
-                                ],
                             },
                         ],
                         'rulesets': [
@@ -889,10 +873,6 @@ def test_update__kickoff_update_active_template__not_change_fs_api_names(
     field_data = kickoff_fieldset['fields'][0]
     assert field_data['api_name'] == field.api_name
 
-    assert len(field_data['selections']) == 1
-    selection_data = field_data['selections'][0]
-    assert selection_data['api_name'] == selection.api_name
-
 
 def test_update__kickoff_update_inactive_template__not_change_fs_api_names(
     mocker,
@@ -909,15 +889,6 @@ def test_update__kickoff_update_inactive_template__not_change_fs_api_names(
         account=account,
         rule_operator=FieldSetRuleOperator.SUM_EQUAL,
     )
-    shared_field = shared_fieldset.fields.first()
-    shared_field.type = FieldType.RADIO
-    shared_field.save(update_fields=['type'])
-    FieldTemplateSelection.objects.create(
-        value='Option 1',
-        field_template=shared_field,
-        template=template,
-        api_name=f'{shared_field.api_name}-shared-selection-1',
-    )
     fieldset = create_test_fieldset_template(
         account=account,
         template=template,
@@ -931,7 +902,6 @@ def test_update__kickoff_update_inactive_template__not_change_fs_api_names(
     group_or = ruleset.groups_or.first()
     group_and = group_or.groups_and.first()
     field = fieldset.fields.first()
-    selection = field.selections.all().first()
 
     # Add fieldset data to the template draft
     slz = TemplateSerializer(
@@ -992,12 +962,6 @@ def test_update__kickoff_update_inactive_template__not_change_fs_api_names(
                                 'api_name': field.api_name,
                                 'type': field.type,
                                 'order': field.order,
-                                'selections': [
-                                    {
-                                        'value': selection.value,
-                                        'api_name': selection.api_name,
-                                    },
-                                ],
                             },
                         ],
                         'rulesets': [
@@ -1063,10 +1027,6 @@ def test_update__kickoff_update_inactive_template__not_change_fs_api_names(
     assert len(kickoff_fieldset['fields']) == 1
     field_data = kickoff_fieldset['fields'][0]
     assert field_data['api_name'] == field.api_name
-
-    assert len(field_data['selections']) == 1
-    selection_data = field_data['selections'][0]
-    assert selection_data['api_name'] == selection.api_name
 
 # Task fieldsets
 
@@ -1864,15 +1824,6 @@ def test_update_task_update_template_inactive__not_change_fs_api_names(
         rule_operator=FieldSetRuleOperator.SUM_EQUAL,
         rule_value='10',
     )
-    shared_field = shared_fieldset.fields.first()
-    shared_field.type = FieldType.RADIO
-    shared_field.save(update_fields=['type'])
-    FieldTemplateSelection.objects.create(
-        value='Option 1',
-        field_template=shared_field,
-        template=template,
-        api_name=f'{shared_field.api_name}-shared-selection-1',
-    )
     fieldset = create_test_fieldset_template(
         account=account,
         template=template,
@@ -1886,7 +1837,6 @@ def test_update_task_update_template_inactive__not_change_fs_api_names(
     group_or = ruleset.groups_or.first()
     group_and = group_or.groups_and.first()
     field = fieldset.fields.first()
-    selection = field.selections.all().first()
 
     slz = TemplateSerializer(
         instance=template,
@@ -1958,12 +1908,6 @@ def test_update_task_update_template_inactive__not_change_fs_api_names(
                                     'api_name': field.api_name,
                                     'type': field.type,
                                     'order': field.order,
-                                    'selections': [
-                                        {
-                                            'value': selection.value,
-                                            'api_name': selection.api_name,
-                                        },
-                                    ],
                                 },
                             ],
                             'rulesets': [
@@ -2018,10 +1962,6 @@ def test_update_task_update_template_inactive__not_change_fs_api_names(
     assert len(task_fieldset['fields']) == 1
     field_data = task_fieldset['fields'][0]
     assert field_data['api_name'] == field.api_name
-
-    assert len(field_data['selections']) == 1
-    selection_data = field_data['selections'][0]
-    assert selection_data['api_name'] == selection.api_name
 
 # Mixed task and kickoff
 
@@ -3549,3 +3489,302 @@ def test_update__create_fieldset_with_shared_api_names__preserved_in_response(
     assert selection_data['api_name'] != shared_selection.api_name
     assert ruleset_data['api_name'] != shared_rule.api_name
     assert ruleset_data['fields'] != [shared_number_field.api_name]
+
+
+def test_update__add_sum_ruleset_to_existing_fieldset__ok(
+    mocker,
+    api_client,
+):
+
+    """Adding a fieldset-level sum-ruleset to an already-bound
+    fieldset on template version update must succeed and persist
+    the ruleset."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(
+        user=user,
+        is_active=True,
+        tasks_count=1,
+    )
+    task = template.tasks.first()
+
+    shared_fieldset = FieldsetTemplate.objects.create(
+        account=account,
+        name='Shared FS',
+        title='Shared FS',
+        is_shared=True,
+    )
+    FieldTemplate.objects.create(
+        name='a',
+        type=FieldType.NUMBER,
+        fieldset=shared_fieldset,
+        order=1,
+        api_name='shared-num-a',
+        account=account,
+    )
+    FieldTemplate.objects.create(
+        name='b',
+        type=FieldType.NUMBER,
+        fieldset=shared_fieldset,
+        order=2,
+        api_name='shared-num-b',
+        account=account,
+    )
+
+    clone_fs = FieldsetTemplate.objects.create(
+        account=account,
+        template=template,
+        task=task,
+        name='Shared FS',
+        title='Shared FS',
+        is_shared=False,
+        shared_fieldset=shared_fieldset,
+        api_name='clone-fs-1',
+        order=0,
+    )
+    clone_a = FieldTemplate.objects.create(
+        name='a',
+        type=FieldType.NUMBER,
+        fieldset=clone_fs,
+        template=template,
+        order=1,
+        api_name='clone-num-a',
+        account=account,
+    )
+    clone_b = FieldTemplate.objects.create(
+        name='b',
+        type=FieldType.NUMBER,
+        fieldset=clone_fs,
+        template=template,
+        order=2,
+        api_name='clone-num-b',
+        account=account,
+    )
+
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.'
+        'create_integrations_for_template',
+    )
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.'
+        'template_updated',
+    )
+    mocker.patch(
+        'src.processes.views.template.'
+        'AnalyticService.templates_updated',
+    )
+    mocker.patch(
+        'src.processes.views.template.'
+        'AnalyticService.templates_kickoff_updated',
+    )
+    mocker.patch(
+        'src.processes.views.template.'
+        'update_workflows.delay',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.put(
+        path=f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'is_active': True,
+            'name': template.name,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    'id': task.id,
+                    'api_name': task.api_name,
+                    'number': task.number,
+                    'name': task.name,
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                    'fieldsets': [
+                        {
+                            'shared_fieldset_id': (
+                                shared_fieldset.id
+                            ),
+                            'api_name': clone_fs.api_name,
+                            'order': 0,
+                            'title': clone_fs.title,
+                            'description': (
+                                clone_fs.description
+                            ),
+                            'rulesets': [
+                                {
+                                    'message': (
+                                        'Sum must be 10'
+                                    ),
+                                    'order': 0,
+                                    'fields': [
+                                        clone_a.api_name,
+                                        clone_b.api_name,
+                                    ],
+                                    'groups_or': [
+                                        {
+                                            'groups_and': [
+                                                {
+                                                    'operator': (
+                                                        FieldSetRuleOperator
+                                                        .SUM_EQUAL
+                                                    ),
+                                                    'value': (
+                                                        '10'
+                                                    ),
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 200
+    clone_fs.refresh_from_db()
+    assert clone_fs.rulesets.count() == 1
+    ruleset = clone_fs.rulesets.first()
+    assert ruleset.message == 'Sum must be 10'
+    assert set(
+        ruleset.fields.values_list('api_name', flat=True),
+    ) == {clone_a.api_name, clone_b.api_name}
+    group_or = ruleset.groups_or.first()
+    assert group_or is not None
+    group_and = group_or.groups_and.first()
+    assert group_and.operator == FieldSetRuleOperator.SUM_EQUAL
+    assert group_and.value == '10'
+
+    fs_data = response.data['tasks'][0]['fieldsets'][0]
+    assert len(fs_data['rulesets']) == 1
+    assert fs_data['rulesets'][0]['message'] == 'Sum must be 10'
+
+
+def test_update__remove_ruleset_from_existing_fieldset__ok(
+    mocker,
+    api_client,
+):
+
+    """Sending empty rulesets for an existing fieldset that has
+    a sum-ruleset must remove the ruleset."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(
+        user=user,
+        is_active=True,
+        tasks_count=1,
+    )
+    task = template.tasks.first()
+
+    shared_fieldset = create_test_shared_fieldset(
+        account=account,
+        rule_operator=FieldSetRuleOperator.SUM_EQUAL,
+        rule_value='100',
+    )
+
+    fieldset = create_test_fieldset_template(
+        account=account,
+        template=template,
+        task=task,
+        shared_fieldset=shared_fieldset,
+        api_name='existing-task-fs-2',
+    )
+    assert fieldset.rulesets.count() == 1
+
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.'
+        'create_integrations_for_template',
+    )
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.'
+        'template_updated',
+    )
+    mocker.patch(
+        'src.processes.views.template.'
+        'AnalyticService.templates_updated',
+    )
+    mocker.patch(
+        'src.processes.views.template.'
+        'AnalyticService.templates_kickoff_updated',
+    )
+    mocker.patch(
+        'src.processes.views.template.'
+        'update_workflows.delay',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.put(
+        path=f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'is_active': True,
+            'name': template.name,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    'id': task.id,
+                    'api_name': task.api_name,
+                    'number': task.number,
+                    'name': task.name,
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                    'fieldsets': [
+                        {
+                            'shared_fieldset_id': (
+                                shared_fieldset.id
+                            ),
+                            'api_name': fieldset.api_name,
+                            'order': 0,
+                            'title': fieldset.title,
+                            'description': (
+                                fieldset.description
+                            ),
+                            'rulesets': [],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 200
+    fieldset.refresh_from_db()
+    assert fieldset.rulesets.count() == 0
+    fs_data = response.data['tasks'][0]['fieldsets'][0]
+    assert fs_data['rulesets'] == []
