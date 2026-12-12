@@ -370,12 +370,17 @@ class WorkflowActionService:
         task: Task,
         by_condition: bool = False,
         by_complete_task: bool = False,
+        is_returned: bool = False,
         **kwargs,
     ):
 
         """ Complete the workflow and write the event
-            matching the reason: condition, last task or force """
+            matching the reason: condition, last task or force.
+            On return the task is reset to pending """
 
+        if is_returned:
+            self._reset_delay(task)
+            self._reset_task_to_pending(task)
         if by_condition:
             self._complete_workflow()
             WorkflowEventService.workflow_ended_by_condition_event(
@@ -754,11 +759,12 @@ class WorkflowActionService:
 
         for task in self._get_parent_tasks(child_task):
             if not self._active_descendant_exist(task):
-                action_method, _ = self.execute_conditions(task)
+                action_method, by_condition = self.execute_conditions(task)
                 if action_method:
                     action_method(
                         task=task,
                         is_returned=True,
+                        by_condition=by_condition,
                     )
 
     def _start_next_tasks(

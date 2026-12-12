@@ -524,7 +524,7 @@ def test_revert__parallel_end_on_task_1__start_task_2_keep_active(api_client):
     task_2.refresh_from_db()
     assert task_2.status == TaskStatus.ACTIVE
     task_1.refresh_from_db()
-    assert task_1.status == TaskStatus.COMPLETED
+    assert task_1.status == TaskStatus.PENDING
     task_3.refresh_from_db()
     assert task_3.status == TaskStatus.PENDING
 
@@ -573,7 +573,7 @@ def test_revert__parallel_end_on_task_2__start_task_1_keep_active(api_client):
     task_1.refresh_from_db()
     assert task_1.status == TaskStatus.ACTIVE
     task_2.refresh_from_db()
-    assert task_2.status == TaskStatus.COMPLETED
+    assert task_2.status == TaskStatus.PENDING
     task_3.refresh_from_db()
     assert task_3.status == TaskStatus.PENDING
 
