@@ -96,7 +96,12 @@ class WorkflowActionService:
         self.is_superuser = is_superuser
         self.auth_type = auth_type
         self.sync = sync
+        # Ids of the tasks the workflow is returned from during a return.
+        # They are not considered active descendants of parent tasks.
         self._revert_from_tasks_ids = None
+        # Ids of the tasks whose condition action is already run
+        # during a return, so each task is processed only once.
+        self._returned_tasks_ids = set()
 
     @staticmethod
     def _get_incompleted_performers_users(
@@ -756,15 +761,10 @@ class WorkflowActionService:
             task_1 is the parent of task_2 and has the active
             descendant task_3, so task_1 is not restarted """
 
-        for task in self._get_parent_tasks(child_task):
-            if not self._active_descendant_exist(task):
-                action_method, by_condition = self.execute_conditions(task)
-                if action_method:
-                    action_method(
-                        task=task,
-                        is_returned=True,
-                        by_condition=by_condition,
-                    )
+        self._start_target_tasks([
+            task for task in self._get_parent_tasks(child_task)
+            if not self._active_descendant_exist(task)
+        ])
 
     def _start_next_tasks(
         self,
@@ -818,6 +818,9 @@ class WorkflowActionService:
 
         actions = start_actions + skip_actions + end_actions
         for action_method, revert_to_task, by_condition in actions:
+            if revert_to_task.id in self._returned_tasks_ids:
+                continue
+            self._returned_tasks_ids.add(revert_to_task.id)
             action_method(
                 task=revert_to_task,
                 is_returned=True,
@@ -1635,6 +1638,7 @@ class WorkflowActionService:
             self.workflow.status = WorkflowStatus.RUNNING
             self.workflow.save(update_fields=['status', 'date_completed'])
         self._revert_from_tasks_ids = [e.id for e in revert_from_tasks]
+        self._returned_tasks_ids = set()
         webhooks = WebHook.objects.on_account(self.account.id).task_returned()
         try:
             for task in revert_from_tasks:
@@ -1658,6 +1662,7 @@ class WorkflowActionService:
                     )
         finally:
             self._revert_from_tasks_ids = None
+            self._returned_tasks_ids = set()
 
     def revert(
         self,
