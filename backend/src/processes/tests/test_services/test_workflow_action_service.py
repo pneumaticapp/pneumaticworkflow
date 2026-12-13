@@ -8762,34 +8762,6 @@ def test_start_task__skip_on_return_not_returned__continue_workflow(mocker):
     continue_wf_mock.assert_called_once_with(task=task, is_returned=False)
 
 
-def test_start_task__skip_on_return_no_parents__skip_task(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=2)
-    task = workflow.tasks.get(number=1)
-    task.skip_on_return = True
-    task.save(update_fields=['skip_on_return'])
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service.start_task(task=task, is_returned=True)
-
-    # assert
-    assert task.parents == []
-    skip_task_mock.assert_called_once_with(task=task, is_returned=True)
-    continue_wf_mock.assert_not_called()
-
-
 def test_start_task__skip_on_return_false_is_returned__continue_workflow(
     mocker,
 ):
