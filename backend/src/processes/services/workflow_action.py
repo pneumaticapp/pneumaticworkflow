@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Iterable, List, Optional, Set, Tuple
 
 from django.contrib.auth import get_user_model
@@ -157,33 +157,15 @@ class WorkflowActionService:
         with transaction.atomic():
             self.workflow.status = WorkflowStatus.DELAYED
             self.workflow.save(update_fields=['status'])
-            now = timezone.now()
-            duration = date - now
+            start_date = timezone.now()
+            duration = date - start_date
             delay = None  # Crutch
             for task in self.workflow.tasks.active():
-                task.status = TaskStatus.DELAYED
-                task.save(update_fields=['status'])
-                delay = task.get_active_delay()
-
-                if delay:
-                    delay.directly_status = DirectlyStatus.CREATED
-                    delay.duration = duration
-                    delay.start_date = now
-                    delay.save(
-                        update_fields=[
-                            'duration',
-                            'start_date',
-                            'directly_status',
-                        ],
-                    )
-                else:
-                    delay = Delay.objects.create(
-                        task=task,
-                        duration=duration,
-                        start_date=now,
-                        directly_status=DirectlyStatus.CREATED,
-                        workflow=self.workflow,
-                    )
+                delay = self._create_delay_task(
+                    task=task,
+                    duration=duration,
+                    start_date=start_date,
+                )
                 recipients = self._get_incompleted_recipients(
                     task=task,
                     user_type=UserType.USER,
@@ -323,12 +305,11 @@ class WorkflowActionService:
     def _complete_workflow(self):
 
         """ Set the workflow DONE: end delays, drop guest access,
-            reset urgency, send notification and webhook """
+            reset urgency, remove active tasks from performers lists,
+            send notification and webhook """
 
         for task in self.workflow.tasks.delayed():
-            delay = task.get_active_delay()
-            delay.end_date = timezone.now()
-            delay.save(update_fields=['end_date'])
+            self._end_delay_task(task)
             task.status = TaskStatus.ACTIVE
             task.save(update_fields=['status'])
 
@@ -346,6 +327,16 @@ class WorkflowActionService:
         self.workflow.status = WorkflowStatus.DONE
         self.workflow.date_completed = timezone.now()
         self.workflow.save(update_fields=update_fields)
+        for task in self.workflow.tasks.active():
+            recipients = self._get_incompleted_recipients(
+                task=task,
+                user_type=UserType.USER,
+            )
+            send_task_deleted_notification.delay(
+                task_id=task.id,
+                recipients=recipients,
+                account_id=task.account_id,
+            )
         if self.workflow.completion_notification:
             send_completed_workflow_notification.delay(
                 logging=self.account.log_api_requests,
@@ -373,28 +364,23 @@ class WorkflowActionService:
             auth_type=self.auth_type,
             workflow=self.workflow,
         )
-        for task in self.workflow.tasks.active():
-            recipients = self._get_incompleted_recipients(
-                task=task,
-                user_type=UserType.USER,
-            )
-            send_task_deleted_notification.delay(
-                task_id=task.id,
-                recipients=recipients,
-                account_id=task.account_id,
-            )
 
     def end_process(
         self,
         task: Task,
         by_condition: bool = False,
         by_complete_task: bool = False,
+        is_returned: bool = False,
         **kwargs,
     ):
 
         """ Complete the workflow and write the event
-            matching the reason: condition, last task or force """
+            matching the reason: condition, last task or force.
+            On return the task is reset to pending """
 
+        if is_returned:
+            self._reset_delay(task)
+            self._reset_task_to_pending(task)
         if by_condition:
             self._complete_workflow()
             WorkflowEventService.workflow_ended_by_condition_event(
@@ -591,10 +577,7 @@ class WorkflowActionService:
         task_start_event_already_exist = (
             not is_returned and bool(task.date_started)
         )
-        delay = task.get_active_delay()
-        if delay:
-            delay.end_date = timezone.now()
-            delay.save(update_fields=['end_date'])
+        self._end_delay_task(task)
         task_service = TaskService(
             instance=task,
             user=self.user,
@@ -716,7 +699,8 @@ class WorkflowActionService:
             GuestJWTAuthService.delete_task_guest_cache(
                 task_id=task_id,
             )
-        self._start_next_tasks()
+        if not is_returned:
+            self._start_next_tasks()
 
     def _get_parent_tasks(self, task: Task):
 
@@ -774,11 +758,12 @@ class WorkflowActionService:
 
         for task in self._get_parent_tasks(child_task):
             if not self._active_descendant_exist(task):
-                action_method, _ = self.execute_conditions(task)
+                action_method, by_condition = self.execute_conditions(task)
                 if action_method:
                     action_method(
                         task=task,
                         is_returned=True,
+                        by_condition=by_condition,
                     )
 
     def _start_next_tasks(
@@ -831,15 +816,7 @@ class WorkflowActionService:
             else:
                 start_actions.append(action)
 
-        if end_actions:
-            # End workflow has priority over other targets:
-            # they must not be started in a completed workflow.
-            actions = end_actions[:1]
-        else:
-            # Run skip task chains at the end,
-            # as these chains can activate tasks
-            # that have active descendants.
-            actions = start_actions + skip_actions
+        actions = start_actions + skip_actions + end_actions
         for action_method, revert_to_task, by_condition in actions:
             action_method(
                 task=revert_to_task,
@@ -878,7 +855,7 @@ class WorkflowActionService:
         ):
             self._complete_workflow()
 
-    def delay_task(self, task: Task, delay: Delay):
+    def _start_delay_task(self, task: Task, delay: Delay):
 
         """ Set the task delayed and start the delay countdown """
 
@@ -892,6 +869,72 @@ class WorkflowActionService:
             delay=delay,
         )
         AuditEventService.task_delay(task=task)
+
+    def _create_delay_task(
+        self,
+        task: Task,
+        duration: timedelta,
+        start_date: datetime,
+    ) -> Delay:
+
+        task.status = TaskStatus.DELAYED
+        task.save(update_fields=['status'])
+        delay = task.get_active_delay()
+
+        if delay:
+            delay.directly_status = DirectlyStatus.CREATED
+            delay.duration = duration
+            delay.start_date = start_date
+            delay.save(
+                update_fields=[
+                    'duration',
+                    'start_date',
+                    'directly_status',
+                ],
+            )
+        else:
+            delay = Delay.objects.create(
+                task=task,
+                duration=duration,
+                start_date=start_date,
+                directly_status=DirectlyStatus.CREATED,
+                workflow=self.workflow,
+            )
+        return delay
+
+    def _end_delay_task(
+        self,
+        task: Task,
+        delay: Optional[Delay] = None,
+    ):
+
+        delay = delay or task.get_active_delay()
+        if delay:
+            delay.end_date = timezone.now()
+            delay.save(update_fields=['end_date'])
+
+    def _reset_delay(self, task: Task):
+        if task.is_delayed:
+            delay = task.get_active_delay()
+            if delay:
+                if delay.directly_status == DirectlyStatus.NO_STATUS:
+                    # Reset delay from template
+                    delay.estimated_end_date = None
+                    delay.start_date = None
+                    delay.end_date = None
+                    delay.save()
+                else:
+                    # Reset directly created delay
+                    self._end_delay_task(task=task, delay=delay)
+        else:
+            # Reset delay from template
+            task.delay_set.filter(
+                directly_status=DirectlyStatus.NO_STATUS,
+            ).update(
+                start_date=None,
+                end_date=None,
+                estimated_end_date=None,
+            )
 
     def _task_skip_for_starter(
         self,
@@ -1048,10 +1091,7 @@ class WorkflowActionService:
                 self.check_delay_workflow()
             return False
 
-        delay = task.get_active_delay()
-        if delay:
-            delay.end_date = timezone.now()
-            delay.save(update_fields=['end_date'])
+        self._end_delay_task(task)
         self._send_task_deleted(task=task)
         self._task_skip_for_starter(task=task, is_returned=False)
         self.check_delay_workflow()
@@ -1095,10 +1135,7 @@ class WorkflowActionService:
             otherwise delay or activate it """
 
         if is_returned and task.skip_on_return:
-            delay = task.get_active_delay()
-            if delay:
-                delay.end_date = timezone.now()
-                delay.save(update_fields=['end_date'])
+            self._end_delay_task(task)
             self.skip_task(task=task, is_returned=True)
             return
 
@@ -1137,7 +1174,7 @@ class WorkflowActionService:
         else:
             delay = task.get_active_delay()
             if delay:
-                self.delay_task(task=task, delay=delay)
+                self._start_delay_task(task=task, delay=delay)
                 self._start_next_tasks()
             else:
                 self.continue_workflow(task=task, is_returned=is_returned)
@@ -1458,7 +1495,7 @@ class WorkflowActionService:
 
     def _validate_revert_is_possible(
         self,
-        revert_to_tasks: Iterable[Task],
+        revert_to_tasks: List[Task],
     ):
 
         """ Return True if the workflow can return to any of the tasks
@@ -1574,23 +1611,7 @@ class WorkflowActionService:
             action_method, _ = self.execute_conditions(task)
             if action_method is None:
                 # Start task condition not completed
-                if task.is_delayed:
-                    delay = task.get_active_delay()
-                    if delay:
-                        if delay.directly_status:
-                            delay.end_date = timezone.now()
-                            delay.save(update_fields=['end_date'])
-                        else:
-                            task.reset_delay(delay)
-                else:
-                    # Reset delay from template
-                    task.delay_set.filter(
-                        directly_status=DirectlyStatus.NO_STATUS,
-                    ).update(
-                        start_date=None,
-                        end_date=None,
-                        estimated_end_date=None,
-                    )
+                self._reset_delay(task)
                 self._reset_task_to_pending(task)
                 deactivated_tasks.append(task)
             elif action_method.__name__ == ConditionAction.SKIP_TASK:
@@ -1616,9 +1637,15 @@ class WorkflowActionService:
         self._revert_from_tasks_ids = [e.id for e in revert_from_tasks]
         webhooks = WebHook.objects.on_account(self.account.id).task_returned()
         try:
+            for task in revert_from_tasks:
+                self._reset_delay(task)
+                self._reset_task_to_pending(task)
             self._start_target_tasks(revert_to_tasks)
             for revert_to_task in revert_to_tasks:
                 self._deactivate_task(parent_task=revert_to_task)
+
+            if not self.workflow.is_completed:
+                self._start_next_tasks()
 
             self.check_delay_workflow()
             if webhooks.exists():
