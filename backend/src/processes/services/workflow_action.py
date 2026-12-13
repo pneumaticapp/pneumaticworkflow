@@ -758,15 +758,10 @@ class WorkflowActionService:
             task_1 is the parent of task_2 and has the active
             descendant task_3, so task_1 is not restarted """
 
-        for task in self._get_parent_tasks(child_task):
-            if not self._active_descendant_exist(task):
-                action_method, by_condition = self.execute_conditions(task)
-                if action_method:
-                    action_method(
-                        task=task,
-                        is_returned=True,
-                        by_condition=by_condition,
-                    )
+        self._start_target_tasks([
+            task for task in self._get_parent_tasks(child_task)
+            if not self._active_descendant_exist(task)
+        ])
 
     def _start_next_tasks(
         self,

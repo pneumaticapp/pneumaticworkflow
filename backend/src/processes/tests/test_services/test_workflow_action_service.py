@@ -1958,11 +1958,7 @@ def test__start_next_tasks__no_pending_no_apd__call_end_process(mocker):
     )
 
 
-@pytest.mark.parametrize('by_condition', (True, False))
-def test__start_prev_tasks__has_parent_tasks__call_action_method(
-    mocker,
-    by_condition,
-):
+def test__start_prev_tasks__no_active_descendant__start_parent(mocker):
 
     # arrange
     account = create_test_account()
@@ -1970,16 +1966,19 @@ def test__start_prev_tasks__has_parent_tasks__call_action_method(
     workflow = create_test_workflow(user=owner)
     child_task = workflow.tasks.get(number=2)
     parent_task = workflow.tasks.get(number=1)
+    get_parent_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_parent_tasks',
+        return_value=[parent_task],
+    )
     active_descendant_exist_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '._active_descendant_exist',
         return_value=False,
     )
-    action_mock = mocker.Mock()
-    execute_mock = mocker.patch(
+    start_target_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(action_mock, by_condition),
+        '._start_target_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
@@ -1987,16 +1986,12 @@ def test__start_prev_tasks__has_parent_tasks__call_action_method(
     service._start_prev_tasks(child_task=child_task)
 
     # assert
+    get_parent_tasks_mock.assert_called_once_with(child_task)
     active_descendant_exist_mock.assert_called_once_with(parent_task)
-    execute_mock.assert_called_once_with(parent_task)
-    action_mock.assert_called_once_with(
-        task=parent_task,
-        is_returned=True,
-        by_condition=by_condition,
-    )
+    start_target_tasks_mock.assert_called_once_with([parent_task])
 
 
-def test__start_prev_tasks__action_method_none__skip(mocker):
+def test__start_prev_tasks__active_descendant_exist__skip_parent(mocker):
 
     # arrange
     account = create_test_account()
@@ -2004,42 +1999,19 @@ def test__start_prev_tasks__action_method_none__skip(mocker):
     workflow = create_test_workflow(user=owner)
     child_task = workflow.tasks.get(number=2)
     parent_task = workflow.tasks.get(number=1)
-    active_descendant_exist_mock = mocker.patch(
+    get_parent_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
-        return_value=False,
+        '._get_parent_tasks',
+        return_value=[parent_task],
     )
-    execute_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service._start_prev_tasks(child_task=child_task)
-
-    # assert
-    active_descendant_exist_mock.assert_called_once_with(parent_task)
-    execute_mock.assert_called_once_with(parent_task)
-
-
-def test__start_prev_tasks__active_descendant_exist__skip(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    child_task = workflow.tasks.get(number=2)
-    parent_task = workflow.tasks.get(number=1)
     active_descendant_exist_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '._active_descendant_exist',
         return_value=True,
     )
-    execute_mock = mocker.patch(
+    start_target_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
+        '._start_target_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
@@ -2047,8 +2019,81 @@ def test__start_prev_tasks__active_descendant_exist__skip(mocker):
     service._start_prev_tasks(child_task=child_task)
 
     # assert
+    get_parent_tasks_mock.assert_called_once_with(child_task)
     active_descendant_exist_mock.assert_called_once_with(parent_task)
-    execute_mock.assert_not_called()
+    start_target_tasks_mock.assert_called_once_with([])
+
+
+def test__start_prev_tasks__many_parents__skip_with_active_descendant(
+    mocker,
+):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=4)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    child_task = workflow.tasks.get(number=4)
+    get_parent_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_parent_tasks',
+        return_value=[task_1, task_2, task_3],
+    )
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+        side_effect=[False, True, False],
+    )
+    start_target_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_target_tasks',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._start_prev_tasks(child_task=child_task)
+
+    # assert
+    get_parent_tasks_mock.assert_called_once_with(child_task)
+    assert active_descendant_exist_mock.call_args_list == [
+        mocker.call(task_1),
+        mocker.call(task_2),
+        mocker.call(task_3),
+    ]
+    start_target_tasks_mock.assert_called_once_with([task_1, task_3])
+
+
+def test__start_prev_tasks__no_parents__skip(mocker):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    child_task = workflow.tasks.get(number=1)
+    get_parent_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_parent_tasks',
+        return_value=[],
+    )
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+    )
+    start_target_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_target_tasks',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._start_prev_tasks(child_task=child_task)
+
+    # assert
+    get_parent_tasks_mock.assert_called_once_with(child_task)
+    active_descendant_exist_mock.assert_not_called()
+    start_target_tasks_mock.assert_called_once_with([])
 
 
 def test__active_descendant_exist__default_revert_from_tasks_ids__true():
