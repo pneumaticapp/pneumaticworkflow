@@ -859,13 +859,6 @@ def test_revert__chain_skip_on_return__start_first_not_skipped_task(
     assert task_4.status == TaskStatus.PENDING
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        'The shared ancestor is started once per skipped branch: '
-        '_active_descendant_exist does not check the ancestor itself'
-    ),
-)
 def test_revert__shared_ancestor_of_skipped_branches__start_once(
     api_client,
 ):
@@ -953,6 +946,103 @@ def test_revert__shared_ancestor_of_skipped_branches__start_once(
     task_4.refresh_from_db()
     assert task_4.status == TaskStatus.PENDING
     assert task_1_start_events.count() == task_1_start_events_count + 1
+
+
+def test_revert__shared_skipped_ancestor__skip_once(api_client):
+
+    """
+             task_1
+               |
+             task_2        (skip on return, no start condition)
+             /    \\
+        task_3    task_4   (skip on return)
+             \\    /
+             task_5        (revert from)
+
+    A start condition on task_1 would block the second visit of task_2,
+    because task_1 is already active by then
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=5,
+        active_task_number=5,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_5 = workflow.tasks.get(number=5)
+    workflow.tasks.filter(
+        id__in=[task_2.id, task_3.id, task_4.id],
+    ).update(skip_on_return=True)
+    task_2.conditions.all().delete()
+
+    # Task 4 starts after task 2
+    task_4.conditions.all().delete()
+    task_4.parents = [task_2.api_name]
+    task_4.save(update_fields=['parents'])
+    condition_4 = Condition.objects.create(
+        task=task_4,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_4 = Rule.objects.create(condition=condition_4)
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_2.api_name,
+        value=None,
+    )
+
+    # Task 5 starts after tasks 3 and 4
+    task_5.conditions.all().delete()
+    task_5.parents = [task_3.api_name, task_4.api_name]
+    task_5.save(update_fields=['parents'])
+    condition_5 = Condition.objects.create(
+        task=task_5,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_5 = Rule.objects.create(condition=condition_5)
+    for parent in (task_3, task_4):
+        Predicate.objects.create(
+            rule=rule_5,
+            operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+            field_type=PredicateType.TASK,
+            field=parent.api_name,
+            value=None,
+        )
+    task_1_start_events = WorkflowEvent.objects.filter(
+        task=task_1,
+        type=WorkflowEventType.TASK_START,
+    )
+    task_1_start_events_count = task_1_start_events.count()
+    task_2_skip_events = WorkflowEvent.objects.filter(
+        task=task_2,
+        type=WorkflowEventType.TASK_SKIP,
+    )
+    task_2_skip_events_count = task_2_skip_events.count()
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_5.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.ACTIVE
+    for task in (task_3, task_4, task_5):
+        task.refresh_from_db()
+        assert task.status == TaskStatus.PENDING
+    assert task_1_start_events.count() == task_1_start_events_count + 1
+    assert task_2_skip_events.count() == task_2_skip_events_count + 1
 
 
 def test_revert__first_task_skip_on_return__validation_error(api_client):
