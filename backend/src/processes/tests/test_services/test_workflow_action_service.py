@@ -15998,7 +15998,7 @@ def test_revert__starter_substitute__delegation_restored(
                 task_data=next_task_data,
             ),
         ],
-        any_order=True
+        any_order=True,
     )
     send_new_task_notification_mock.assert_called_once_with(
         logging=account.log_api_requests,
