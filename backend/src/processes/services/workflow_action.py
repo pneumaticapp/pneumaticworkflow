@@ -306,7 +306,8 @@ class WorkflowActionService:
     def _complete_workflow(self):
 
         """ Set the workflow DONE: end delays, drop guest access,
-            reset urgency, send notification and webhook """
+            reset urgency, remove active tasks from performers lists,
+            send notification and webhook """
 
         for task in self.workflow.tasks.delayed():
             self._end_delay_task(task)
@@ -327,6 +328,16 @@ class WorkflowActionService:
         self.workflow.status = WorkflowStatus.DONE
         self.workflow.date_completed = timezone.now()
         self.workflow.save(update_fields=update_fields)
+        for task in self.workflow.tasks.active():
+            recipients = self._get_incompleted_recipients(
+                task=task,
+                user_type=UserType.USER,
+            )
+            send_task_deleted_notification.delay(
+                task_id=task.id,
+                recipients=recipients,
+                account_id=task.account_id,
+            )
         if self.workflow.completion_notification:
             send_completed_workflow_notification.delay(
                 logging=self.account.log_api_requests,
@@ -354,16 +365,6 @@ class WorkflowActionService:
             auth_type=self.auth_type,
             workflow=self.workflow,
         )
-        for task in self.workflow.tasks.active():
-            recipients = self._get_incompleted_recipients(
-                task=task,
-                user_type=UserType.USER,
-            )
-            send_task_deleted_notification.delay(
-                task_id=task.id,
-                recipients=recipients,
-                account_id=task.account_id,
-            )
 
     def end_process(
         self,
