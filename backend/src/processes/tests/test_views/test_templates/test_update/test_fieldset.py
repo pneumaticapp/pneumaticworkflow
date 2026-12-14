@@ -3788,3 +3788,185 @@ def test_update__remove_ruleset_from_existing_fieldset__ok(
     assert fieldset.rulesets.count() == 0
     fs_data = response.data['tasks'][0]['fieldsets'][0]
     assert fs_data['rulesets'] == []
+
+
+def test_update__two_puts_add_sum_ruleset_on_second__ok(
+    mocker,
+    api_client,
+):
+
+    """Reproducer for 48345: first PUT activates template with
+    fieldset rulesets=[], second PUT adds a sum-ruleset to the
+    same fieldset. The second PUT must return 200 (not 500)."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(
+        user=user,
+        is_active=True,
+        tasks_count=1,
+    )
+    task = template.tasks.first()
+
+    shared_fieldset = FieldsetTemplate.objects.create(
+        account=account,
+        name='Shared FS',
+        title='Shared FS',
+        is_shared=True,
+    )
+    FieldTemplate.objects.create(
+        name='a',
+        type=FieldType.NUMBER,
+        fieldset=shared_fieldset,
+        order=1,
+        api_name='shared-num-a',
+        account=account,
+    )
+    FieldTemplate.objects.create(
+        name='b',
+        type=FieldType.NUMBER,
+        fieldset=shared_fieldset,
+        order=2,
+        api_name='shared-num-b',
+        account=account,
+    )
+
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.'
+        'create_integrations_for_template',
+    )
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.'
+        'template_updated',
+    )
+    mocker.patch(
+        'src.processes.views.template.'
+        'AnalyticService.templates_updated',
+    )
+    mocker.patch(
+        'src.processes.views.template.'
+        'AnalyticService.templates_kickoff_updated',
+    )
+    mocker.patch(
+        'src.processes.views.template.'
+        'update_workflows.delay',
+    )
+    api_client.token_authenticate(user)
+
+    task_payload = {
+        'id': task.id,
+        'api_name': task.api_name,
+        'number': task.number,
+        'name': task.name,
+        'raw_performers': [
+            {
+                'type': PerformerType.USER,
+                'source_id': user.id,
+            },
+        ],
+    }
+
+    # act — first PUT: activate with fieldset, no rulesets
+    response_1 = api_client.put(
+        path=f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'is_active': True,
+            'name': template.name,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    **task_payload,
+                    'fieldsets': [
+                        {
+                            'shared_fieldset_id': (
+                                shared_fieldset.id
+                            ),
+                            'order': 0,
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+    assert response_1.status_code == 200
+    fs_data_1 = response_1.data['tasks'][0]['fieldsets'][0]
+    clone_fs_api = fs_data_1['api_name']
+    clone_field_apis = [
+        f['api_name'] for f in fs_data_1['fields']
+    ]
+    assert len(clone_field_apis) == 2
+
+    # act — second PUT: add sum-ruleset to same fieldset
+    response_2 = api_client.put(
+        path=f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'is_active': True,
+            'name': template.name,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    **task_payload,
+                    'fieldsets': [
+                        {
+                            'shared_fieldset_id': (
+                                shared_fieldset.id
+                            ),
+                            'api_name': clone_fs_api,
+                            'order': 0,
+                            'rulesets': [
+                                {
+                                    'message': (
+                                        'Sum must be 10'
+                                    ),
+                                    'order': 0,
+                                    'fields': (
+                                        clone_field_apis
+                                    ),
+                                    'groups_or': [
+                                        {
+                                            'groups_and': [
+                                                {
+                                                    'operator': (
+                                                        FieldSetRuleOperator
+                                                        .SUM_EQUAL
+                                                    ),
+                                                    'value': (
+                                                        '10'
+                                                    ),
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert — must be 200, not 500
+    assert response_2.status_code == 200
+    fs_data_2 = response_2.data['tasks'][0]['fieldsets'][0]
+    assert len(fs_data_2['rulesets']) == 1
+    assert fs_data_2['rulesets'][0]['message'] == 'Sum must be 10'

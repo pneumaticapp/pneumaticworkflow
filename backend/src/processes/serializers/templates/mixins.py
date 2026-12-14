@@ -356,11 +356,14 @@ class FieldsetMixin:
                     instance=fieldset,
                     user=user,
                 )
+                partial_keys = {
+                    'order', 'title', 'description',
+                    'rulesets',
+                }
                 service.partial_update(
-                    order=fieldset_data['order'],
-                    title=fieldset_data.get('title'),
-                    description=fieldset_data.get('description'),
-                    rulesets=fieldset_data.get('rulesets'),
+                    **{k: fieldset_data[k]
+                       for k in partial_keys
+                       if k in fieldset_data},
                 )
                 fieldsets_api_names.add(fieldset.api_name)
             else:
