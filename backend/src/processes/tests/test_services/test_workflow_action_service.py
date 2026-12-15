@@ -2471,20 +2471,22 @@ def test__get_parent_tasks__no_parents__return_empty():
     assert list(result) == []
 
 
-def test_skip_task__is_returned_has_parents__set_pending_start_prev(mocker):
+def test_skip_task__default_params__skip_and_start_next(mocker):
+
+    """ Default params """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     task = workflow.tasks.get(number=2)
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
+    end_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._end_delay_task',
     )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
     )
     task_skip_event_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowEventService'
@@ -2493,6 +2495,313 @@ def test_skip_task__is_returned_has_parents__set_pending_start_prev(mocker):
     task_skip_mock = mocker.patch(
         'src.processes.services.workflow_action.AuditEventService'
         '.task_skip',
+    )
+    task_skip_no_performers_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_no_performers_event',
+    )
+    task_skip_no_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip_no_performers',
+    )
+    start_prev_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_prev_tasks',
+    )
+    start_next_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.skip_task(task=task)
+
+    # assert
+    task.refresh_from_db()
+    assert task.status == TaskStatus.SKIPPED
+    end_delay_task_mock.assert_not_called()
+    prepare_task_fields_mock.assert_called_once_with(task)
+    task_skip_event_mock.assert_called_once_with(task)
+    task_skip_mock.assert_called_once_with(task=task)
+    task_skip_no_performers_event_mock.assert_not_called()
+    task_skip_no_performers_mock.assert_not_called()
+    start_prev_tasks_mock.assert_not_called()
+    start_next_tasks_mock.assert_called_once_with(parent_task=task)
+
+
+def test_skip_task__task_prepared__not_prepare_fields(mocker):
+
+    """ Task prepared """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=2)
+    end_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._end_delay_task',
+    )
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    task_skip_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_event',
+    )
+    task_skip_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip',
+    )
+    task_skip_no_performers_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_no_performers_event',
+    )
+    task_skip_no_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip_no_performers',
+    )
+    start_prev_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_prev_tasks',
+    )
+    start_next_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    task_prepared = True
+
+    # act
+    service.skip_task(task=task, task_prepared=task_prepared)
+
+    # assert
+    task.refresh_from_db()
+    assert task.status == TaskStatus.SKIPPED
+    end_delay_task_mock.assert_not_called()
+    prepare_task_fields_mock.assert_not_called()
+    task_skip_event_mock.assert_called_once_with(task)
+    task_skip_mock.assert_called_once_with(task=task)
+    task_skip_no_performers_event_mock.assert_not_called()
+    task_skip_no_performers_mock.assert_not_called()
+    start_prev_tasks_mock.assert_not_called()
+    start_next_tasks_mock.assert_called_once_with(parent_task=task)
+
+
+def test_skip_task__no_performers__skip_no_performers_events(mocker):
+
+    """ No performers """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=2)
+    end_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._end_delay_task',
+    )
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    task_skip_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_event',
+    )
+    task_skip_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip',
+    )
+    task_skip_no_performers_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_no_performers_event',
+    )
+    task_skip_no_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip_no_performers',
+    )
+    start_prev_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_prev_tasks',
+    )
+    start_next_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    performers = False
+
+    # act
+    service.skip_task(task=task, performers=performers)
+
+    # assert
+    task.refresh_from_db()
+    assert task.status == TaskStatus.SKIPPED
+    end_delay_task_mock.assert_not_called()
+    prepare_task_fields_mock.assert_called_once_with(task)
+    task_skip_event_mock.assert_not_called()
+    task_skip_mock.assert_not_called()
+    task_skip_no_performers_event_mock.assert_called_once_with(task)
+    task_skip_no_performers_mock.assert_called_once_with(task=task)
+    start_prev_tasks_mock.assert_not_called()
+    start_next_tasks_mock.assert_called_once_with(parent_task=task)
+
+
+def test_skip_task__not_returned__set_skipped_start_next(mocker):
+
+    """ Not returned, has parents """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=2)
+    end_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._end_delay_task',
+    )
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    task_skip_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_event',
+    )
+    task_skip_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip',
+    )
+    task_skip_no_performers_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_no_performers_event',
+    )
+    task_skip_no_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip_no_performers',
+    )
+    start_prev_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_prev_tasks',
+    )
+    start_next_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    is_returned = False
+
+    # act
+    service.skip_task(task=task, is_returned=is_returned)
+
+    # assert
+    task.refresh_from_db()
+    assert task.status == TaskStatus.SKIPPED
+    end_delay_task_mock.assert_not_called()
+    prepare_task_fields_mock.assert_called_once_with(task)
+    task_skip_event_mock.assert_called_once_with(task)
+    task_skip_mock.assert_called_once_with(task=task)
+    task_skip_no_performers_event_mock.assert_not_called()
+    task_skip_no_performers_mock.assert_not_called()
+    start_prev_tasks_mock.assert_not_called()
+    start_next_tasks_mock.assert_called_once_with(parent_task=task)
+
+
+def test_skip_task__returned_no_parents__skip_not_start_next(mocker):
+
+    """ Returned, no parents """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    end_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._end_delay_task',
+    )
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    task_skip_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_event',
+    )
+    task_skip_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip',
+    )
+    task_skip_no_performers_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_no_performers_event',
+    )
+    task_skip_no_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip_no_performers',
+    )
+    start_prev_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_prev_tasks',
+    )
+    start_next_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    is_returned = True
+
+    # act
+    service.skip_task(task=task, is_returned=is_returned)
+
+    # assert
+    task.refresh_from_db()
+    assert task.status == TaskStatus.SKIPPED
+    end_delay_task_mock.assert_called_once_with(task)
+    prepare_task_fields_mock.assert_called_once_with(task)
+    task_skip_event_mock.assert_called_once_with(task)
+    task_skip_mock.assert_called_once_with(task=task)
+    task_skip_no_performers_event_mock.assert_not_called()
+    task_skip_no_performers_mock.assert_not_called()
+    start_prev_tasks_mock.assert_not_called()
+    start_next_tasks_mock.assert_not_called()
+
+
+def test_skip_task__is_returned_has_parents__set_pending_start_prev(mocker):
+
+    """ Returned, parent restarted """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=2)
+    end_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._end_delay_task',
+    )
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    task_skip_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_event',
+    )
+    task_skip_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip',
+    )
+    task_skip_no_performers_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_no_performers_event',
+    )
+    task_skip_no_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip_no_performers',
     )
     start_prev_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
@@ -2511,30 +2820,32 @@ def test_skip_task__is_returned_has_parents__set_pending_start_prev(mocker):
     # assert
     task.refresh_from_db()
     assert task.status == TaskStatus.PENDING
-    task_service_init_mock.assert_called_once_with(instance=task, user=owner)
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={'workflow-starter': owner.name},
-    )
+    end_delay_task_mock.assert_called_once_with(task)
+    prepare_task_fields_mock.assert_called_once_with(task)
     task_skip_event_mock.assert_called_once_with(task)
     task_skip_mock.assert_called_once_with(task=task)
+    task_skip_no_performers_event_mock.assert_not_called()
+    task_skip_no_performers_mock.assert_not_called()
     start_prev_tasks_mock.assert_called_once_with(task)
     start_next_tasks_mock.assert_not_called()
 
 
-def test_skip_task__not_returned__set_skipped_start_next(mocker):
+def test_skip_task__returned_parents_not_restarted__skip(mocker):
+
+    """ Returned, parents not restarted """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
     task = workflow.tasks.get(number=2)
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
+    end_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._end_delay_task',
     )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
     )
     task_skip_event_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowEventService'
@@ -2543,6 +2854,14 @@ def test_skip_task__not_returned__set_skipped_start_next(mocker):
     task_skip_mock = mocker.patch(
         'src.processes.services.workflow_action.AuditEventService'
         '.task_skip',
+    )
+    task_skip_no_performers_event_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowEventService'
+        '.task_skip_no_performers_event',
+    )
+    task_skip_no_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.AuditEventService'
+        '.task_skip_no_performers',
     )
     start_prev_tasks_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
@@ -2553,7 +2872,7 @@ def test_skip_task__not_returned__set_skipped_start_next(mocker):
         '._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
-    is_returned = False
+    is_returned = True
 
     # act
     service.skip_task(task=task, is_returned=is_returned)
@@ -2561,129 +2880,14 @@ def test_skip_task__not_returned__set_skipped_start_next(mocker):
     # assert
     task.refresh_from_db()
     assert task.status == TaskStatus.SKIPPED
-    task_service_init_mock.assert_called_once_with(instance=task, user=owner)
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={'workflow-starter': owner.name},
-    )
+    end_delay_task_mock.assert_called_once_with(task)
+    prepare_task_fields_mock.assert_called_once_with(task)
     task_skip_event_mock.assert_called_once_with(task)
     task_skip_mock.assert_called_once_with(task=task)
-    start_prev_tasks_mock.assert_not_called()
-    start_next_tasks_mock.assert_called_once_with(parent_task=task)
-
-
-def test_skip_task__external__guest_workflow_starter(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, is_external=True)
-    task = workflow.tasks.get(number=2)
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
-    )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    task_skip_event_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowEventService'
-        '.task_skip_event',
-    )
-    task_skip_mock = mocker.patch(
-        'src.processes.services.workflow_action.AuditEventService'
-        '.task_skip',
-    )
-    start_prev_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._start_prev_tasks',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._start_next_tasks',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    is_returned = False
-
-    # act
-    service.skip_task(task=task, is_returned=is_returned)
-
-    # assert
-    task.refresh_from_db()
-    assert task.status == TaskStatus.SKIPPED
-    task_service_init_mock.assert_called_once_with(instance=task, user=owner)
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={'workflow-starter': 'Guest'},
-    )
-    task_skip_event_mock.assert_called_once_with(task)
-    task_skip_mock.assert_called_once_with(task=task)
-    start_prev_tasks_mock.assert_not_called()
-    start_next_tasks_mock.assert_called_once_with(parent_task=task)
-
-
-def test_skip_task__skipped_fields__insert_null_value(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=owner,
-        tasks_count=2,
-        active_task_number=2,
-    )
-    task_1 = workflow.tasks.get(number=1)
-    field = TaskField.objects.create(
-        task=task_1,
-        api_name='api-name-1',
-        type=FieldType.STRING,
-        workflow=workflow,
-        account=account,
-    )
-    task_2 = workflow.tasks.get(number=2)
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
-    )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    task_skip_event_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowEventService'
-        '.task_skip_event',
-    )
-    task_skip_mock = mocker.patch(
-        'src.processes.services.workflow_action.AuditEventService'
-        '.task_skip',
-    )
-    start_prev_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._start_prev_tasks',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._start_next_tasks',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    is_returned = False
-
-    # act
-    service.skip_task(task=task_2, is_returned=is_returned)
-
-    # assert
-    task_2.refresh_from_db()
-    assert task_2.status == TaskStatus.SKIPPED
-    task_service_init_mock.assert_called_once_with(instance=task_2, user=owner)
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={
-            'workflow-starter': owner.name,
-            field.api_name: None,
-        },
-    )
-    task_skip_event_mock.assert_called_once_with(task_2)
-    task_skip_mock.assert_called_once_with(task=task_2)
-    start_prev_tasks_mock.assert_not_called()
-    start_next_tasks_mock.assert_called_once_with(parent_task=task_2)
+    task_skip_no_performers_event_mock.assert_not_called()
+    task_skip_no_performers_mock.assert_not_called()
+    start_prev_tasks_mock.assert_called_once_with(task)
+    start_next_tasks_mock.assert_not_called()
 
 
 def test_continue_task__ok(mocker):
