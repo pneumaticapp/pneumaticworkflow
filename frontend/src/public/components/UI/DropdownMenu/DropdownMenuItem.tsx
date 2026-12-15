@@ -19,6 +19,21 @@ export function DropdownMenuItem({ option, isSpaced, closeDropdown }: IDropdownM
         }
       : undefined;
 
+  const renderLabel = () => {
+    if (typeof label === 'function') {
+      return label(closeDropdown);
+    }
+    if (typeof label === 'string') {
+      return (
+        <>
+          <span className={styles['label']}>{label}</span>
+          {Icon && <Icon className={styles['dropdown-item-icon']} />}
+        </>
+      );
+    }
+    return label;
+  };
+
   const content = (
     <div>
       {withUpperline && <hr className={styles['line']} />}
@@ -35,14 +50,7 @@ export function DropdownMenuItem({ option, isSpaced, closeDropdown }: IDropdownM
         closeDropdown={closeDropdown}
         onClick={handleClick}
       >
-        {typeof label === 'string' ? (
-          <>
-            <span className={styles['label']}>{label}</span>
-            {Icon && <Icon className={styles['dropdown-item-icon']} />}
-          </>
-        ) : (
-          label
-        )}
+        {renderLabel()}
       </ConfirmableDropdownItem>
     </div>
   );

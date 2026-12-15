@@ -83,7 +83,7 @@ export function DropdownMenu({
       return (
         <DropdownSubmenu
           key={`submenu-${getOptionKey(option)}`}
-          label={label}
+          label={typeof label === 'function' ? label(closeDropdown) : label}
           className={optionClassName}
           toggleClassName={classnames(styles['dropdown-item'], getDropdownItemColorClass(color))}
           renderPanel={renderSubmenuPanel}

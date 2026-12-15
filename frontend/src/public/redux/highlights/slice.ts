@@ -1,8 +1,7 @@
 import { createAction, createSlice } from '@reduxjs/toolkit';
 import type { PayloadAction } from '@reduxjs/toolkit';
 
-import type { IHighlightsFilters, IHighlightsStore, ILoadHighlightsConfig } from './types';
-import type { IGetHighlightsResponse } from '../../api/getHighlights';
+import type { IHighlightsFilters, IHighlightsStore, ILoadHighlightsConfig, ISetHighlightsPayload } from './types';
 import type { IGetHighlightsTitlesRequestConfig, TGetHighlightsTitlesResponse } from '../../api/getHighlightsTitles';
 import { EGeneralActions } from '../general/actions';
 import { getInitHighlightsFilters } from './utils/getInitHighlightsFilters';
@@ -35,7 +34,7 @@ const highlightsSlice = createSlice({
       state.isTemplatesTitlesLoading = false;
     },
 
-    setHighlights: (state, action: PayloadAction<IGetHighlightsResponse>) => {
+    setHighlights: (state, action: PayloadAction<ISetHighlightsPayload>) => {
       state.items = action.payload.results;
       state.count = action.payload.count;
     },

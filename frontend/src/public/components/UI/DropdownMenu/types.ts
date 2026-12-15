@@ -6,7 +6,7 @@ export type TDropdownItemState = 'option' | 'confirmation';
 
 export type TDropdownMenuOption = {
   mapKey?: string;
-  label: ReactNode;
+  label: ReactNode | ((closeDropdown?: () => void) => ReactNode);
   withConfirmation?: boolean;
   initialConfirmationState?: TDropdownItemState;
   withUpperline?: boolean;

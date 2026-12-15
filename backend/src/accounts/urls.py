@@ -12,6 +12,9 @@ from src.accounts.views.notifications import (
 from src.accounts.views.public.account import (
     PublicAccountViewSet,
 )
+from src.accounts.views.public.groups import (
+    PublicGroupsViewSet,
+)
 from src.accounts.views.public.users import PublicUsersViewSet
 from src.accounts.views.unsubscribes import (
     UnsubscribeDigestView,
@@ -29,6 +32,7 @@ router = DefaultRouter(trailing_slash=False)
 router.register('user', UserViewSet, basename='user')
 router.register('groups', GroupViewSet, basename='groups')
 router.register('public/users', PublicUsersViewSet, basename='public-users')
+router.register('public/groups', PublicGroupsViewSet, basename='public-groups')
 router.register('public/account', PublicAccountViewSet, basename='pub-account')
 router.register('users', UsersViewSet, basename='users')
 router.register('invites', UserInviteViewSet, basename='invites')

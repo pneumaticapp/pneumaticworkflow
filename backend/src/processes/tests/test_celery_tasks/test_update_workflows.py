@@ -327,3 +327,72 @@ def test_update_workflows__skips_current_continues_others(
     outdated_task = wf_outdated.tasks.get(number=1)
     assert outdated_task.name == 'Updated task name'
     schedule_sync_mock.assert_not_called()
+
+
+def test_update_workflows__one_wf_raises__loop_continues(
+    mocker,
+):
+    """BUG-UW: an exception updating one workflow must not
+    prevent processing of subsequent workflows."""
+
+    # arrange
+    sentry_mock = mocker.patch(
+        'src.processes.tasks.update_workflow.'
+        'capture_sentry_exception',
+    )
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    template = create_test_template(
+        user=owner,
+        is_active=True,
+        tasks_count=1,
+    )
+    wf_1 = create_test_workflow(
+        user=owner,
+        template=template,
+    )
+    wf_2 = create_test_workflow(
+        user=owner,
+        template=template,
+    )
+    template.version += 1
+    template.save()
+    TemplateVersioningService(TemplateSchemaV1).save(template)
+    mocker.patch(
+        'src.processes.tasks.update_workflow.'
+        'WorkflowUpdateVersionService',
+        side_effect=Exception('DB error'),
+    )
+
+    # act
+    update_workflows(
+        template_id=template.id,
+        version=template.version,
+        updated_by=owner.id,
+        auth_type=AuthTokenType.USER,
+        is_superuser=False,
+    )
+
+    # assert
+    assert sentry_mock.call_count == 2
+    sentry_mock.assert_has_calls(
+        [
+            mocker.call(
+                ex=mocker.ANY,
+                data={
+                    'workflow_id': wf_1.id,
+                    'template_id': template.id,
+                    'version': template.version,
+                },
+            ),
+            mocker.call(
+                ex=mocker.ANY,
+                data={
+                    'workflow_id': wf_2.id,
+                    'template_id': template.id,
+                    'version': template.version,
+                },
+            ),
+        ],
+        any_order=True,
+    )

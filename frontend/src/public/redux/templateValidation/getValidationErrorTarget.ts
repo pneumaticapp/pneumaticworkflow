@@ -1,21 +1,34 @@
-import type { IFieldsetBindingClient, IFieldsetField } from '../../types/fieldset';
+import type { IBaseRuleSet, IFieldsetBindingClient, IFieldsetField } from '../../types/fieldset';
 import type { IExtraField, ITemplateClient, ITemplateTaskClient } from '../../types/template';
 import { ETaskFormParts } from '../../components/TemplateEdit/types';
 import { EConditionAction } from '../../types/templateTaskConditions';
 import type { ITemplateValidationError, ITemplateValidationErrorMatch } from './types';
 
+const hasRuleset = (rulesets: IBaseRuleSet[] | undefined, apiName: string) =>
+  (rulesets || []).some(
+    (ruleset) =>
+      ruleset.apiName === apiName ||
+      ruleset.groupsOr.some(
+        (groupOr) => groupOr.apiName === apiName || groupOr.groupsAnd.some((groupAnd) => groupAnd.apiName === apiName),
+      ),
+  );
+
 const hasSelection = (field: IExtraField | IFieldsetField, apiName: string) =>
   (field.selections || []).some((selection) => typeof selection !== 'string' && selection.apiName === apiName);
 
 const findField = (fields: IExtraField[], apiName: string) =>
-  fields.find((field) => field.apiName === apiName || hasSelection(field, apiName));
+  fields.find(
+    (field) => field.apiName === apiName || hasSelection(field, apiName) || hasRuleset(field.rulesets, apiName),
+  );
 
 const findFieldset = (fieldsets: IFieldsetBindingClient[], apiName: string) =>
   fieldsets.find(
     (fieldset) =>
       fieldset.apiNameBinding === apiName ||
-      fieldset.fields.some((field) => field.apiName === apiName || hasSelection(field, apiName)) ||
-      fieldset.rules.some((rule) => rule.apiName === apiName),
+      fieldset.fields.some(
+        (field) => field.apiName === apiName || hasSelection(field, apiName) || hasRuleset(field.rulesets, apiName),
+      ) ||
+      hasRuleset(fieldset.rulesets, apiName),
   );
 
 const getTaskOwnProperties = ({

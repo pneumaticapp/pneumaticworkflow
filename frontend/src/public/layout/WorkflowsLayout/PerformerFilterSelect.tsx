@@ -23,14 +23,12 @@ import { getRegularGroupsList } from '../../redux/selectors/groups';
 import { getAccountsUsers } from '../../redux/selectors/accounts';
 
 import { getActiveUsers, getUserFullName } from '../../utils/users';
-import { Avatar } from '../../components/UI';
 import { Select } from '../../components/UI/Select';
+import { UserSelectOption } from '../../components/UI/UserSelectOption';
 import { PerformerFilterIcon } from '../../components/icons';
 import { ERenderPlaceholderType, getRenderPlaceholder } from './utils';
 import { canFilterByTemplateStep } from '../../utils/workflows/filters';
 import { useMobileMenuPortalProps } from './useMobileMenuPortalProps';
-
-import styles from './WorkflowsLayout.css';
 
 export function PerformerFilterSelect() {
   const { formatMessage } = useIntl();
@@ -59,12 +57,7 @@ export function PerformerFilterSelect() {
           ...group,
           type: ETemplateOwnerType.UserGroup,
           value: `${ETemplateOwnerType.UserGroup}-${group.id}`,
-          label: (
-            <div className={styles['user']}>
-              <Avatar user={{ type: ETemplateOwnerType.UserGroup }} size="sm" />
-              <span className={styles['user-name']}>{group.name}</span>
-            </div>
-          ),
+          label: <UserSelectOption user={{ type: ETemplateOwnerType.UserGroup }} name={group.name} />,
           ...(count > 0 && { count }),
           searchByText: group.name,
         };
@@ -83,12 +76,7 @@ export function PerformerFilterSelect() {
           ...user,
           type: ETemplateOwnerType.User,
           value: `${ETemplateOwnerType.User}-${user.id}`,
-          label: (
-            <div className={styles['user']}>
-              <Avatar user={user} size="sm" />
-              <span className={styles['user-name']}>{userFullName}</span>
-            </div>
-          ),
+          label: <UserSelectOption user={user} name={userFullName} />,
           ...(count > 0 && { count }),
           searchByText: userFullName,
         };

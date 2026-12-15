@@ -23,3 +23,4 @@ export * from './DropdownMenu';
 export * from './ShowMore';
 export * from './ReturnLink';
 export * from './ModifyDropdown';
+export * from './UserSelectOption';

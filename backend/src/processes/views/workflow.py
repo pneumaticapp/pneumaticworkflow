@@ -1,5 +1,3 @@
-from typing import Optional, List
-
 from drf_spectacular.utils import (
     OpenApiExample,
     OpenApiResponse,
@@ -93,11 +91,14 @@ from src.processes.serializers.workflows.workflow import (
 from src.processes.services.events import CommentService
 from src.processes.services.exceptions import (
     CommentServiceException,
+    FieldRuleCheckServiceException,
+    FieldsetServiceException,
     WorkflowActionServiceException,
 )
 
 
 from src.processes.services.workflow_action import WorkflowActionService
+from src.processes.services.workflows.workflow import WorkflowService
 from src.processes.queries import (
     WorkflowPermissionQuery,
 )
@@ -163,27 +164,6 @@ class WorkflowViewSet(
                 WorkflowPermissionQuery.change_q(user.id),
             ).order_by('-date_created')
         return self.prefetch_queryset(queryset)
-
-    def prefetch_queryset(
-        self,
-        queryset,
-        extra_fields: Optional[List[str]] = None,
-    ):
-        if self.action in (
-            'retrieve',
-            'snooze',
-            'resume',
-            'partial_update',
-        ):
-            extra_fields = [
-                'kickoff__output__selections',
-            ]
-        else:
-            extra_fields = None
-        return super().prefetch_queryset(
-            queryset=queryset,
-            extra_fields=extra_fields,
-        )
 
     def get_object(self):
 
@@ -374,7 +354,19 @@ class WorkflowViewSet(
         is_urgent_changed = (
             is_urgent is not None and is_urgent != workflow.is_urgent
         )
-        workflow = serializer.save()
+        service = WorkflowService(
+            instance=workflow,
+            user=request.user,
+        )
+        try:
+            workflow = service.update(serializer.validated_data)
+        except FieldRuleCheckServiceException as ex:
+            raise_validation_error(
+                message=ex.message,
+                api_name=ex.field_api_name,
+            )
+        except FieldsetServiceException as ex:
+            raise_validation_error(message=ex.message)
         AnalyticService.workflows_updated(
             workflow=workflow,
             auth_type=request.token_type,

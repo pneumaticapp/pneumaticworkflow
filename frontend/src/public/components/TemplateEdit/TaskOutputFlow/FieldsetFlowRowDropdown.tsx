@@ -3,7 +3,8 @@ import { useIntl } from 'react-intl';
 import classnames from 'classnames';
 
 import { ArrowDownIcon, ArrowUpIcon, BurgerIcon, DropdownCrossIcon, TrashIcon } from '../../icons';
-import { DropdownMenu, type TDropdownMenuOption } from '../../UI';
+import { DropdownMenu } from '../../UI';
+import type { TDropdownMenuOption } from '../../UI/DropdownMenu/types';
 
 import styles from '../KickoffRedux/KickoffRedux.css';
 

@@ -8,7 +8,7 @@ import { makeExtraField } from '../../../__stubs__/fields.factory';
 import {
   makeFieldsetBindingClient,
   makeFieldsetField,
-  makeFieldsetTemplateRule,
+  makeFieldsetRuleset,
 } from '../../../__stubs__/fieldsets.factory';
 import { makeKickoffClient, makeTemplateTaskClient } from '../../../__stubs__/templates.factory';
 import { ETaskFormParts } from '../../../components/TemplateEdit/types';
@@ -69,7 +69,7 @@ const template: ITemplateClient = {
     fieldsets: [
       makeFieldsetBindingClient({
         apiNameBinding: 'kickoff-fieldset',
-        rules: [makeFieldsetTemplateRule({ apiName: 'kickoff-fieldset-rule' })],
+        rulesets: [makeFieldsetRuleset({ apiName: 'kickoff-fieldset-rule' })],
       }),
     ],
   }),

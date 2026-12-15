@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { useIntl } from 'react-intl';
 import { useDispatch, useSelector } from 'react-redux';
-import { Avatar, Select } from '../../components/UI';
+import { Select, UserSelectOption } from '../../components/UI';
 import {
   cancelCurrentPerformersCounters,
   cancelTemplateTasksCounters,
@@ -9,7 +9,6 @@ import {
 } from '../../redux/workflows/slice';
 import { EXTERNAL_USER, getActiveUsers, getUserFullName } from '../../utils/users';
 import { StarterFilterIcon } from '../../components/icons';
-import styles from './WorkflowsLayout.css';
 import { ERenderPlaceholderType, getRenderPlaceholder } from './utils';
 import {
   getWorkflowsStatus,
@@ -41,12 +40,7 @@ export function StarterFilterSelect() {
       return {
         ...user,
         value: String(user.id),
-        label: (
-          <div className={styles['user']}>
-            <Avatar user={user} className={styles['user-avatar']} size="sm" />
-            <span className={styles['user-name']}>{userFullName}</span>
-          </div>
-        ),
+        label: <UserSelectOption user={user} name={userFullName} />,
         ...(workflowsCount > 0 && { count: workflowsCount }),
         searchByText: userFullName,
       };
