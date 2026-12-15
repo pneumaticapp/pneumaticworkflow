@@ -2473,7 +2473,10 @@ def test__get_parent_tasks__no_parents__return_empty():
 
 def test_skip_task__default_params__skip_and_start_next(mocker):
 
-    """ Default params """
+    """ Called with the task only (not returned, performers exist,
+        fields not prepared): the fields are prepared, the skip events
+        are written, the task becomes skipped and the next tasks
+        are started; the delay is not ended """
 
     # arrange
     account = create_test_account()
@@ -2532,7 +2535,9 @@ def test_skip_task__default_params__skip_and_start_next(mocker):
 
 def test_skip_task__task_prepared__not_prepare_fields(mocker):
 
-    """ Task prepared """
+    """ The fields values are already inserted by the caller
+        (task_prepared=True): the fields are not prepared again,
+        the task becomes skipped and the next tasks are started """
 
     # arrange
     account = create_test_account()
@@ -2592,7 +2597,10 @@ def test_skip_task__task_prepared__not_prepare_fields(mocker):
 
 def test_skip_task__no_performers__skip_no_performers_events(mocker):
 
-    """ No performers """
+    """ The task is skipped because it has no performers
+        (performers=False): the "skipped, no performers" events
+        are written instead of the skip events, the task becomes
+        skipped and the next tasks are started """
 
     # arrange
     account = create_test_account()
@@ -2652,7 +2660,9 @@ def test_skip_task__no_performers__skip_no_performers_events(mocker):
 
 def test_skip_task__not_returned__set_skipped_start_next(mocker):
 
-    """ Not returned, has parents """
+    """ Normal workflow run, the task has parents: the parents
+        are not restarted, the task becomes skipped
+        and the next tasks are started """
 
     # arrange
     account = create_test_account()
@@ -2712,7 +2722,10 @@ def test_skip_task__not_returned__set_skipped_start_next(mocker):
 
 def test_skip_task__returned_no_parents__skip_not_start_next(mocker):
 
-    """ Returned, no parents """
+    """ Return to the first task (no parents): the delay is ended,
+        the task becomes skipped, the next tasks are not started
+        here because the return process starts them after
+        the end workflow actions """
 
     # arrange
     account = create_test_account()
@@ -2772,7 +2785,10 @@ def test_skip_task__returned_no_parents__skip_not_start_next(mocker):
 
 def test_skip_task__is_returned_has_parents__set_pending_start_prev(mocker):
 
-    """ Returned, parent restarted """
+    """ Return to the task, the return goes on to the parent
+        and the parent becomes active again: the task stays pending
+        to be started after the parent, the next tasks
+        are not started """
 
     # arrange
     account = create_test_account()
@@ -2832,7 +2848,10 @@ def test_skip_task__is_returned_has_parents__set_pending_start_prev(mocker):
 
 def test_skip_task__returned_parents_not_restarted__skip(mocker):
 
-    """ Returned, parents not restarted """
+    """ Return to the task, the return goes on to the parent
+        but the parent stays completed (its other branch
+        is in progress): the task becomes skipped so the next
+        tasks do not start it, the next tasks are not started """
 
     # arrange
     account = create_test_account()
@@ -2888,6 +2907,537 @@ def test_skip_task__returned_parents_not_restarted__skip(mocker):
     task_skip_no_performers_mock.assert_not_called()
     start_prev_tasks_mock.assert_called_once_with(task)
     start_next_tasks_mock.assert_not_called()
+
+
+def test__task_is_skipped__returned_skip_on_return__true(mocker):
+
+    """ Return to the task with "skip on return" enabled
+        and performers: the task is skipped, the "skip for starter"
+        rule is not checked """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    task.skip_on_return = True
+    task.save(update_fields=['skip_on_return'])
+    performers_users = [{'id': owner.id}]
+    is_returned = True
+    is_task_skipped_for_starter_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_task_skipped_for_starter',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._task_is_skipped(
+        task=task,
+        performers_users=performers_users,
+        is_returned=is_returned,
+    )
+
+    # assert
+    assert result is True
+    is_task_skipped_for_starter_mock.assert_not_called()
+
+
+def test__task_is_skipped__returned_no_performers_skip_on_return__true(
+    mocker,
+):
+
+    """ Return to the task with "skip on return" enabled
+        and without performers: the task is skipped by "skip on
+        return" first, the "skip for starter" rule is not checked """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    task.skip_on_return = True
+    task.save(update_fields=['skip_on_return'])
+    performers_users = []
+    is_returned = True
+    is_task_skipped_for_starter_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_task_skipped_for_starter',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._task_is_skipped(
+        task=task,
+        performers_users=performers_users,
+        is_returned=is_returned,
+    )
+
+    # assert
+    assert result is True
+    is_task_skipped_for_starter_mock.assert_not_called()
+
+
+def test__task_is_skipped__not_returned_skip_on_return__false(mocker):
+
+    """ Normal workflow run, the task has "skip on return" enabled
+        and performers: "skip on return" applies only on return,
+        so the task is not skipped """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    task.skip_on_return = True
+    task.save(update_fields=['skip_on_return'])
+    performers_users = [{'id': owner.id}]
+    is_returned = False
+    is_task_skipped_for_starter_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_task_skipped_for_starter',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._task_is_skipped(
+        task=task,
+        performers_users=performers_users,
+        is_returned=is_returned,
+    )
+
+    # assert
+    assert result is False
+    is_task_skipped_for_starter_mock.assert_not_called()
+
+
+def test__task_is_skipped__returned_not_skip_on_return__false(mocker):
+
+    """ Return to the task without "skip on return" and
+        "skip for starter", the task has performers:
+        the task is not skipped """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    performers_users = [{'id': owner.id}]
+    is_returned = True
+    is_task_skipped_for_starter_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_task_skipped_for_starter',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._task_is_skipped(
+        task=task,
+        performers_users=performers_users,
+        is_returned=is_returned,
+    )
+
+    # assert
+    assert result is False
+    is_task_skipped_for_starter_mock.assert_not_called()
+
+
+def test__task_is_skipped__no_performers__true(mocker):
+
+    """ Normal workflow run, the task has no performers
+        and "skip for starter" enabled: the task is skipped because
+        of no performers, the "skip for starter" rule is not checked """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    task.skip_for_starter = True
+    task.save(update_fields=['skip_for_starter'])
+    performers_users = []
+    is_returned = False
+    is_task_skipped_for_starter_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_task_skipped_for_starter',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._task_is_skipped(
+        task=task,
+        performers_users=performers_users,
+        is_returned=is_returned,
+    )
+
+    # assert
+    assert result is True
+    is_task_skipped_for_starter_mock.assert_not_called()
+
+
+def test__task_is_skipped__skip_for_starter__true(mocker):
+
+    """ Normal workflow run, the task has "skip for starter"
+        enabled and the workflow starter is its only performer:
+        the starter rule is checked with the performers ids
+        and the task is skipped """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    task.skip_for_starter = True
+    task.save(update_fields=['skip_for_starter'])
+    performers_users = [{'id': owner.id}]
+    is_returned = False
+    is_task_skipped_for_starter_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_task_skipped_for_starter',
+        return_value=True,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._task_is_skipped(
+        task=task,
+        performers_users=performers_users,
+        is_returned=is_returned,
+    )
+
+    # assert
+    assert result is True
+    is_task_skipped_for_starter_mock.assert_called_once_with(
+        task=task,
+        performers_user_ids={owner.id},
+    )
+
+
+def test__task_is_skipped__skip_for_starter_not_skipped__false(mocker):
+
+    """ Normal workflow run, the task has "skip for starter"
+        enabled, besides the starter there is another performer:
+        the starter rule is checked with all performers ids,
+        it does not pass and the task is not skipped """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    user = create_test_not_admin(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    task.skip_for_starter = True
+    task.save(update_fields=['skip_for_starter'])
+    performers_users = [{'id': owner.id}, {'id': user.id}]
+    is_returned = False
+    is_task_skipped_for_starter_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_task_skipped_for_starter',
+        return_value=False,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._task_is_skipped(
+        task=task,
+        performers_users=performers_users,
+        is_returned=is_returned,
+    )
+
+    # assert
+    assert result is False
+    is_task_skipped_for_starter_mock.assert_called_once_with(
+        task=task,
+        performers_user_ids={owner.id, user.id},
+    )
+
+
+def test__task_is_skipped__skip_for_starter_external__false(mocker):
+
+    """ External workflow (started by a guest), the task has
+        "skip for starter" enabled: the rule does not apply
+        to external workflows, it is not checked
+        and the task is not skipped """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, is_external=True)
+    task = workflow.tasks.get(number=1)
+    task.skip_for_starter = True
+    task.save(update_fields=['skip_for_starter'])
+    performers_users = [{'id': owner.id}]
+    is_returned = False
+    is_task_skipped_for_starter_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_task_skipped_for_starter',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._task_is_skipped(
+        task=task,
+        performers_users=performers_users,
+        is_returned=is_returned,
+    )
+
+    # assert
+    assert result is False
+    is_task_skipped_for_starter_mock.assert_not_called()
+
+
+def test__resolve_start_action__not_start_action__return_action(mocker):
+
+    """ The condition action is not "start task" (end workflow):
+        the action is returned as is with the passed by_condition,
+        the task is not prepared and not checked for skip """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    prepare_task_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_performers',
+    )
+    task_is_skipped_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._task_is_skipped',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    action_method = service.end_process
+    by_condition = True
+
+    # act
+    result = service._resolve_start_action(
+        task=task,
+        action_method=action_method,
+        by_condition=by_condition,
+    )
+
+    # assert
+    assert result == (action_method, {'by_condition': by_condition})
+    prepare_task_fields_mock.assert_not_called()
+    prepare_task_performers_mock.assert_not_called()
+    task_is_skipped_mock.assert_not_called()
+
+
+def test__resolve_start_action__start_not_skipped__return_start(mocker):
+
+    """ The condition action is "start task" out of return
+        and no skip reason is found: the fields and performers
+        are prepared, the skip check gets is_returned=False,
+        "start task" is returned with the passed by_condition """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    performers_users = [{'id': owner.id}]
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    prepare_task_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_performers',
+        return_value=performers_users,
+    )
+    task_is_skipped_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._task_is_skipped',
+        return_value=False,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    action_method = service.start_task
+    by_condition = True
+
+    # act
+    result = service._resolve_start_action(
+        task=task,
+        action_method=action_method,
+        by_condition=by_condition,
+    )
+
+    # assert
+    assert result == (action_method, {'by_condition': by_condition})
+    prepare_task_fields_mock.assert_called_once_with(task)
+    prepare_task_performers_mock.assert_called_once_with(task)
+    task_is_skipped_mock.assert_called_once_with(
+        task=task,
+        performers_users=performers_users,
+        is_returned=False,
+    )
+
+
+def test__resolve_start_action__returned__pass_is_returned(mocker):
+
+    """ The condition action is "start task" on return
+        and no skip reason is found: the skip check gets
+        is_returned=True, "start task" is returned
+        with the passed by_condition """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    performers_users = [{'id': owner.id}]
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    prepare_task_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_performers',
+        return_value=performers_users,
+    )
+    task_is_skipped_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._task_is_skipped',
+        return_value=False,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    action_method = service.start_task
+    by_condition = False
+    is_returned = True
+
+    # act
+    result = service._resolve_start_action(
+        task=task,
+        action_method=action_method,
+        by_condition=by_condition,
+        is_returned=is_returned,
+    )
+
+    # assert
+    assert result == (action_method, {'by_condition': by_condition})
+    prepare_task_fields_mock.assert_called_once_with(task)
+    prepare_task_performers_mock.assert_called_once_with(task)
+    task_is_skipped_mock.assert_called_once_with(
+        task=task,
+        performers_users=performers_users,
+        is_returned=is_returned,
+    )
+
+
+def test__resolve_start_action__start_skipped__return_skip(mocker):
+
+    """ The condition action is "start task", the task has
+        performers but a skip reason is found: "skip task"
+        is returned instead with by_condition=False,
+        performers=True and task_prepared=True """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    performers_users = [{'id': owner.id}]
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    prepare_task_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_performers',
+        return_value=performers_users,
+    )
+    task_is_skipped_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._task_is_skipped',
+        return_value=True,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    action_method = service.start_task
+    by_condition = True
+
+    # act
+    result = service._resolve_start_action(
+        task=task,
+        action_method=action_method,
+        by_condition=by_condition,
+    )
+
+    # assert
+    assert result == (
+        service.skip_task,
+        {
+            'by_condition': False,
+            'performers': True,
+            'task_prepared': True,
+        },
+    )
+    prepare_task_fields_mock.assert_called_once_with(task)
+    prepare_task_performers_mock.assert_called_once_with(task)
+    task_is_skipped_mock.assert_called_once_with(
+        task=task,
+        performers_users=performers_users,
+        is_returned=False,
+    )
+
+
+def test__resolve_start_action__skipped_no_performers__performers_false(
+    mocker,
+):
+
+    """ The condition action is "start task", the task has
+        no performers and is skipped: "skip task" is returned
+        with performers=False to write the "skipped, no performers"
+        event, by_condition=False and task_prepared=True """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    performers_users = []
+    prepare_task_fields_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_fields',
+    )
+    prepare_task_performers_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prepare_task_performers',
+        return_value=performers_users,
+    )
+    task_is_skipped_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._task_is_skipped',
+        return_value=True,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    action_method = service.start_task
+    by_condition = True
+
+    # act
+    result = service._resolve_start_action(
+        task=task,
+        action_method=action_method,
+        by_condition=by_condition,
+    )
+
+    # assert
+    assert result == (
+        service.skip_task,
+        {
+            'by_condition': False,
+            'performers': False,
+            'task_prepared': True,
+        },
+    )
+    prepare_task_fields_mock.assert_called_once_with(task)
+    prepare_task_performers_mock.assert_called_once_with(task)
+    task_is_skipped_mock.assert_called_once_with(
+        task=task,
+        performers_users=performers_users,
+        is_returned=False,
+    )
 
 
 def test_continue_task__ok(mocker):
