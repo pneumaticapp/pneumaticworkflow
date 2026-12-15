@@ -1,5 +1,5 @@
-# CI for the MCP connector on pull requests into master that touch mcp/,
-# start.sh or this workflow: lint, types, tests and build; a runtime smoke
+# CI for the MCP connector on pull requests into master that touch mcp/
+# or this workflow: lint, types, tests and build; a runtime smoke
 # check; a local Docker image build that is not pushed; and a new pull request
 # comment. A failed run is visible on the pull request and does not block merge.
 name: MCP connector CI
@@ -9,7 +9,6 @@ on:
     branches: [master]
     paths:
       - 'mcp/**'
-      - 'start.sh'
       - '.github/workflows/mcp-ci.yml'
 
 permissions:

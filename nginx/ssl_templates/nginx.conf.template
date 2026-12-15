@@ -88,6 +88,5 @@ http {
 
         include /etc/nginx/includes/location_bot_block.conf;
         include /etc/nginx/includes/location_frontend_common.conf;
-        include /etc/nginx/includes/location_mcp.conf;
     }
 }

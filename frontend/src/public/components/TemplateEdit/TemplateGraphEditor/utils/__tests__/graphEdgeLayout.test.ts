@@ -86,6 +86,7 @@ function createTemplate(tasks: ITemplateTaskClient[]): ITemplateClient {
     finalizable: false,
     completionNotification: false,
     reminderNotification: false,
+    starterCanDelete: false,
     dateUpdated: null,
     updatedBy: null,
     owners: [],

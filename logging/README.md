@@ -84,7 +84,7 @@ Defaults apply when a variable is omitted.
 | `LOGS_ELASTICSEARCH_PASSWORD`  | `elasticsearch` | Unset                                | Password of `LOGS_ELASTICSEARCH_USER`.                                                                                                                                                                                                                                                                         |
 | `LOGS_ELASTICSEARCH_CA_FILE`   | `elasticsearch` | `/etc/otel/es-ca.crt`                | CA certificate of the store inside the collector: copy `elasticsearch/certs/ca/ca.crt` from the storage machine to `otel-collector/es-ca.crt`, that directory is already mounted. Empty means the system certificate store, for a publicly trusted certificate.                                                |
 | `LOGS_ELASTICSEARCH_INDEX`     | `elasticsearch` | `logs-pneumatic.events.otel-default` | Data stream the events are written to. Keeps the form `logs-<dataset>.otel-<namespace>` and matches `ES_DATA_STREAM` and `ES_INDEX_PATTERN` of the storage machine: the index template, retention policy and writer role are bound to it.                                                                      |
-| `LOGS_ELASTICSEARCH_QUEUE_DIR` | `elasticsearch` | `/var/lib/otelcol/queue`             | Collector disk queue of undelivered batches, in the `otel-queue` Compose named volume. No reason to change the path.                                                                                                                                                                               |
+| `LOGS_ELASTICSEARCH_QUEUE_DIR` | `elasticsearch` | `/var/lib/otelcol/queue`             | Collector disk queue of undelivered batches, in the `./otel-queue` directory next to the compose files. No reason to change it.                                                                                                                                                                               |
 | `COMPOSE_PROFILES`             | —               | Unset                                | Rewritten by `start.sh` from `LOGS_ENABLE`, `LOGS_BACKEND` and `MCP_ENABLE` whenever one of its dialogs runs; edit it by hand only without `start.sh`. `logs-otlp` or `logs-elasticsearch` starts the collector; without it an enabled journal piles events up in the buffer until `LOGS_STREAM_MAXLEN` drops the oldest. One line for all profiles, e.g. `logs-otlp,mcp`. |
 
 The buffer is a Redis stream in db4 of the shared Redis, opened with
@@ -229,24 +229,18 @@ On the application machine:
    and `LOGS_ELASTICSEARCH_INDEX` must match `ES_DATA_STREAM` of the storage
    machine (both default to `logs-pneumatic.events.otel-default`).
 
-   The script prepares the `otel-queue` Compose named volume for uid 10001,
-   the user of the collector image. Upgrades keep the same queue when run
-   under the same Compose project name. Do not remove the volume or use
-   `docker compose down -v` if there are undelivered batches. If a preview
-   installation uses a `./otel-queue` bind mount, drain that queue before
-   upgrading; the named volume does not import files from the bind mount.
-
-   With `docker compose` by hand, write the variables yourself, add
-   `logs-elasticsearch` to `COMPOSE_PROFILES` and prepare the volume before
-   starting the collector:
+   On every start in this mode the script creates `./otel-queue`, the
+   collector disk queue, and hands it to uid 10001, the user of the collector
+   image. With `docker compose` by hand, write the variables yourself, add
+   `logs-elasticsearch` to `COMPOSE_PROFILES` and prepare the directory once:
 
    ```
-   docker compose up --no-start --no-deps otel-collector
-   docker run --rm --volumes-from pneumatic-otel-collector alpine chown 10001:10001 /var/lib/otelcol
+   mkdir -p otel-queue
+   docker run --rm -v "$PWD/otel-queue:/q" alpine chown 10001:10001 /q
    ```
 
-   After startup, check the collector logs for permission errors and inspect
-   the queue with `docker run --rm --volumes-from pneumatic-otel-collector:ro alpine ls -l /var/lib/otelcol/queue`.
+   After the start the collector log has no "permission denied", and
+   `ls -l otel-queue/queue` shows the queue database.
 
 The collector API key expires after `ES_API_KEY_EXPIRATION` (90 days). Rotate
 it before that: `./scripts/rotate-api-key.sh` on the storage machine, the new

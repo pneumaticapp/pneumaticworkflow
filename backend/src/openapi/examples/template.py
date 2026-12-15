@@ -289,6 +289,7 @@ TEMPLATE_CREATE_DRAFT_EXAMPLE = OpenApiExample(
         'finalizable': True,
         'reminder_notification': True,
         'completion_notification': False,
+        'starter_can_delete': False,
     },
     description=(
         'Inactive drafts accept incomplete data, including an empty object '
@@ -315,6 +316,7 @@ TEMPLATE_AI_EXAMPLE = OpenApiExample(
         'description': '',
         'is_active': False,
         'finalizable': True,
+        'starter_can_delete': True,
         'is_public': False,
         'owners': [{'type': 'user', 'source_id': '1', 'role': 'owner'}],
         'kickoff': {

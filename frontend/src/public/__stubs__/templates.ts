@@ -78,6 +78,7 @@ const DEFAULT_TEMPLATE: ITemplateClient = {
   finalizable: true,
   completionNotification: false,
   reminderNotification: false,
+  starterCanDelete: false,
   isActive: true,
   owners: [],
   tasks: [],

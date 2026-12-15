@@ -41,6 +41,7 @@ function createTemplate(overrides: Partial<ITemplateClient> = {}): ITemplateClie
     finalizable: false,
     completionNotification: false,
     reminderNotification: false,
+    starterCanDelete: false,
     dateUpdated: null,
     updatedBy: null,
     owners: [],

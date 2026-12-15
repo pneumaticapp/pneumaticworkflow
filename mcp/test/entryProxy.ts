@@ -6,9 +6,6 @@ function toUpstreamPath(path: string): string | null {
   if (pathname.startsWith('/.well-known/oauth-')) {
     return path;
   }
-  if (/^\/mcp\/(?:healthz|metrics)(?:\/|$)/i.test(pathname)) {
-    return null;
-  }
   if (pathname === '/mcp' || pathname.startsWith('/mcp/')) {
     return path.replace(/^\/mcp\/?/, '/');
   }

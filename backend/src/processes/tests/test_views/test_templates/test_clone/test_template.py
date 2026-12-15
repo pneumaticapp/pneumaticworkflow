@@ -4,7 +4,12 @@ from datetime import timedelta
 from django.utils import timezone
 
 from src.accounts.enums import BillingPlanType
-from src.accounts.messages import MSG_A_0035, MSG_A_0037, MSG_A_0041
+from src.accounts.messages import (
+    MSG_A_0035,
+    MSG_A_0037,
+    MSG_A_0041,
+    MSG_A_0058,
+)
 from src.processes.enums import (
     OwnerRole,
     OwnerType,
@@ -452,9 +457,7 @@ def test_clone__owner_not_admin__permission_denied(api_client):
 
     # assert
     assert response.status_code == 403
-    assert response.data['detail'] == (
-        'You do not have permission to perform this action.'
-    )
+    assert response.data['detail'] == MSG_A_0058
 
 
 def test_clone__template_viewer__permission_denied(api_client):

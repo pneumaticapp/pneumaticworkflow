@@ -18,6 +18,8 @@ from src.processes.tests.fixtures import (
     create_test_workflow,
 )
 from src.utils.validation import ErrorCode
+from src.accounts.messages import MSG_A_0058
+
 
 pytestmark = pytest.mark.django_db
 
@@ -211,9 +213,6 @@ def test_partial_update__not_admin__permission_denied(
     data = {
         'name': 'Updated name',
     }
-    message = (
-        'You do not have permission to perform this action.'
-    )
     api_client.token_authenticate(user=user)
 
     # act
@@ -224,7 +223,7 @@ def test_partial_update__not_admin__permission_denied(
 
     # assert
     assert response.status_code == 403
-    assert response.data['detail'] == message
+    assert response.data['detail'] == MSG_A_0058
 
 
 def test_partial_update__not_found__not_found(api_client):

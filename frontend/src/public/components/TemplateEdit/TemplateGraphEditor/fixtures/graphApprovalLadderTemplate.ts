@@ -20,6 +20,7 @@ const EMPTY_TEMPLATE_BASE: ITemplateClient = {
   finalizable: false,
   completionNotification: false,
   reminderNotification: false,
+  starterCanDelete: false,
   dateUpdated: null,
   updatedBy: null,
   owners: [],

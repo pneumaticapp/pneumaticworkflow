@@ -42,6 +42,7 @@ def test_webhook_example__body__ok(api_client):
         'status': WorkflowStatus.RUNNING,
         'description': None,
         'finalizable': False,
+        'starter_can_delete': False,
         'is_external': False,
         'is_urgent': False,
         'date_created_tsp': workflow.date_created.timestamp(),

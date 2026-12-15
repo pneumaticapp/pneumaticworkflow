@@ -368,6 +368,7 @@ def create_test_template(
     description: str = 'Test desc',
     reminder_notification: bool = False,
     completion_notification: bool = False,
+    starter_can_delete: bool = False,
 ) -> Template:
 
     """Creating workflow templates."""
@@ -384,6 +385,7 @@ def create_test_template(
         wf_name_template=wf_name_template,
         reminder_notification=reminder_notification,
         completion_notification=completion_notification,
+        starter_can_delete=starter_can_delete,
     )
     if kickoff is None:
         Kickoff.objects.create(
@@ -502,6 +504,7 @@ def create_test_workflow(
         ancestor_task=ancestor_task,
         reminder_notification=template.reminder_notification,
         completion_notification=template.completion_notification,
+        starter_can_delete=template.starter_can_delete,
     )
     if custom_template:
         template_owners_ids = Template.objects.filter(
@@ -1005,7 +1008,7 @@ def create_test_shared_fieldset(
             account=account,
             api_name=f'{fieldset.api_name}-group-and-1',
             operator=rule_operator,
-            value=rule_value,
+            value=rule_value or '100',
         )
     if rule_operator == FieldSetRuleOperator.SUM_EQUAL:
         field_type = FieldType.NUMBER

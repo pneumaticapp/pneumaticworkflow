@@ -371,6 +371,7 @@ class WorkflowListQuery(
             pw.workflow_starter_id,
             pw.ancestor_task_id,
             pw.finalizable,
+            pw.starter_can_delete,
             MIN(pt.due_date) FILTER(
                 WHERE pt.status = '{TaskStatus.ACTIVE}'
             ) AS nearest_due_date{',' if self.search_tsquery else ''}
