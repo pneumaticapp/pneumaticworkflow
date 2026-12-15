@@ -1,4 +1,5 @@
-import { EWorkflowStatus, TWorkflowDetailsKickoffResponse, TWorkflowDetailsResponse } from '../types/workflow';
+import type { TWorkflowDetailsKickoffResponse, TWorkflowDetailsResponse } from '../types/workflow';
+import { EWorkflowStatus } from '../types/workflow';
 
 export const makeWorkflowKickoffResponse = (
   overrides: Partial<TWorkflowDetailsKickoffResponse> = {},
@@ -20,6 +21,7 @@ export const makeWorkflowResponse = (overrides: Partial<TWorkflowDetailsResponse
   isExternal: false,
   isUrgent: false,
   workflowStarter: 1,
+  starterCanDelete: false,
   template: null,
   tasks: [],
   finalizable: true,
