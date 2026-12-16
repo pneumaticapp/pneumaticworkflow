@@ -29,6 +29,17 @@ const templateValidationSlice = createSlice({
         ({ apiName, target }) =>
           !action.payload.some((item) => item.apiName === apiName && item.section === target.section),
       );
+
+      if (
+        state.focusTarget &&
+        !state.errors.some(
+          ({ target }) =>
+            target.elementApiName === state.focusTarget?.elementApiName &&
+            target.section === state.focusTarget?.section,
+        )
+      ) {
+        state.focusTarget = null;
+      }
     },
     clearTemplateValidationErrors: clearErrors,
     clearTemplateValidationFocus: (state) => {

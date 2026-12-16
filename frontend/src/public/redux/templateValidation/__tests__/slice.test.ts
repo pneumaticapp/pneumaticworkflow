@@ -24,11 +24,17 @@ describe('templateValidation slice', () => {
     expect(state.focusTarget).toEqual({ taskUuid: 'task-uuid', section: null, elementApiName: 'a' });
   });
 
-  it('removes fixed errors by apiName and section without starting a new batch', () => {
+  it('removes fixed errors by apiName and section without starting a new batch and clears dangling focusTarget', () => {
     const withErrors = reducer(
       initialState,
       setTemplateValidationErrors([makeError('a'), makeError('a', ETaskFormParts.AssignPerformers), makeError('b')]),
     );
+    const afterRemovingNonFocused = reducer(
+      withErrors,
+      removeTemplateValidationErrors([{ apiName: 'b', section: null }]),
+    );
+    expect(afterRemovingNonFocused.focusTarget).toEqual({ taskUuid: 'task-uuid', section: null, elementApiName: 'a' });
+
     const state = reducer(withErrors, removeTemplateValidationErrors([{ apiName: 'a', section: null }]));
 
     expect(state.errors.map(({ apiName, target }) => `${apiName}:${target.section}`)).toEqual([
@@ -36,7 +42,7 @@ describe('templateValidation slice', () => {
       'b:null',
     ]);
     expect(state.batchId).toBe(1);
-    expect(state.focusTarget).toEqual({ taskUuid: 'task-uuid', section: null, elementApiName: 'a' });
+    expect(state.focusTarget).toBeNull();
   });
 
   it('clears errors explicitly and when the template store is reset', () => {
