@@ -276,9 +276,9 @@ export function TaskForm({
             accountId={accountId}
           />
           <TemplateValidationError
-            apiNames={task.checklists.flatMap((checklist) => [
+            apiNames={(task.checklists || []).flatMap((checklist) => [
               checklist.apiName,
-              ...checklist.selections.map((selection) => selection.apiName),
+              ...(checklist.selections || []).map((selection) => selection.apiName),
             ])}
           />
         </div>

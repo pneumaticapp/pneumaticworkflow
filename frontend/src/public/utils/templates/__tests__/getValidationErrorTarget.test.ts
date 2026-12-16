@@ -156,4 +156,20 @@ describe('getValidationErrorTarget', () => {
       createTemplateValidationError(withCondition([multiRuleCondition]), 'predicate-a', 'Fill in')?.entitySnapshot,
     );
   });
+
+  it('handles tasks with missing checklists or fieldset collections without throwing', () => {
+    const taskWithoutChecklists = {
+      ...makeTemplateTaskClient({ uuid: 'task-ai-uuid', apiName: 'task-ai' }),
+      checklists: undefined,
+      fieldsets: [{ apiNameBinding: 'fs-partial', fields: undefined, rules: undefined }],
+    } as unknown as ITemplateClient['tasks'][number];
+    const aiTemplate = { ...initialTemplate.data, tasks: [taskWithoutChecklists] };
+
+    expect(getValidationErrorTarget(aiTemplate, 'unknown-api-name')).toBeNull();
+    expect(getValidationErrorTarget(aiTemplate, 'task-ai')?.target).toEqual({
+      taskUuid: 'task-ai-uuid',
+      section: null,
+      elementApiName: 'task-ai',
+    });
+  });
 });

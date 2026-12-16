@@ -14,8 +14,8 @@ const findFieldset = (fieldsets: IFieldsetBindingClient[], apiName: string) =>
   fieldsets.find(
     (fieldset) =>
       fieldset.apiNameBinding === apiName ||
-      fieldset.fields.some((field) => field.apiName === apiName || hasSelection(field, apiName)) ||
-      fieldset.rules.some((rule) => rule.apiName === apiName),
+      (fieldset.fields || []).some((field) => field.apiName === apiName || hasSelection(field, apiName)) ||
+      (fieldset.rules || []).some((rule) => rule.apiName === apiName),
   );
 
 const getTaskOwnProperties = ({
@@ -82,8 +82,8 @@ const findInTask = (
 
   if (task.rawDueDate?.apiName === apiName) return inTask(ETaskFormParts.DueIn, apiName, task.rawDueDate);
 
-  const checklist = task.checklists.find(
-    (item) => item.apiName === apiName || item.selections.some((selection) => selection.apiName === apiName),
+  const checklist = (task.checklists || []).find(
+    (item) => item.apiName === apiName || (item.selections || []).some((selection) => selection.apiName === apiName),
   );
   if (checklist) return inTask(null, apiName, checklist);
 
