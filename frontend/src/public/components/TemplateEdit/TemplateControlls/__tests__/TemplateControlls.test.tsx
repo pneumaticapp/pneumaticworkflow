@@ -1,11 +1,12 @@
-import * as React from 'react';
+import React from 'react';
 import { useDispatch } from 'react-redux';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { intlMock } from '../../../../__stubs__/intlMock';
-import { TemplateControlls, ITemplateControllsProps } from '../TemplateControlls';
-import { ETemplateStatus } from '../../../../types/redux';
+import { TemplateControlls } from '../TemplateControlls';
+import type { ITemplateControllsProps } from '../TemplateControlls';
+import { ETemplateStatus } from '../../../../redux/template/types';
 import { getRunnableWorkflow, loadDatasetsMap } from '../../utils/getRunnableWorkflow';
 import { mapFieldsetBindingClientToRuntime } from '../../../../utils/mapFieldsetBindingClientToRuntime';
 import { getTemplate } from '../../../../__stubs__/templates';
@@ -21,15 +22,24 @@ jest.mock('../../../../utils/history', () => ({
   checkSomeRouteMatchesLocation: jest.fn(() => false),
 }));
 
-jest.mock('../../../../redux/actions', () => ({
-  discardTemplateChanges: jest.fn((p) => ({ type: 'template/discardChanges', payload: p })),
+jest.mock('../../InfoWarningsModal', () => ({
+  InfoWarningsModal: () => null,
 }));
 
 jest.mock('react-router-dom', () => ({
   Link: ({ children }: { children: React.ReactNode }) => children,
 }));
 
-jest.mock('rc-switch', () => ({ __esModule: true, default: () => null }));
+jest.mock('rc-switch', () => ({
+  __esModule: true,
+  default: (props: { checked?: boolean; onChange?: (value: boolean) => void }) =>
+    React.createElement('button', {
+      type: 'button',
+      role: 'switch',
+      'aria-checked': Boolean(props.checked),
+      onClick: () => props.onChange?.(!props.checked),
+    }),
+}));
 
 jest.mock('../../../icons', () => ({
   ActivityIcon: () => null,
@@ -41,7 +51,7 @@ jest.mock('../../../icons', () => ({
 }));
 
 jest.mock('../../../IntlMessages', () => ({
-  IntlMessages: () => null,
+  IntlMessages: (props: { id: string }) => React.createElement('span', null, props.id),
 }));
 
 jest.mock('../../../UI/ShowMore', () => ({
@@ -60,16 +70,6 @@ jest.mock('../../../UI/WarningPopup', () => ({
 
 jest.mock('../../../UI/Notifications', () => ({
   NotificationManager: { warning: jest.fn() },
-}));
-
-jest.mock('../../../UI', () => ({
-  RouteLeavingGuard: jest.fn(
-    (props: {
-      onConfirm: (path: string) => void;
-      onReject: (path: string) => void;
-      renderControlls: (confirm: (p: string) => void, reject: (p: string) => void) => React.ReactNode;
-    }) => props.renderControlls(props.onConfirm, props.onReject),
-  ),
 }));
 
 jest.mock('../../TemplateOwners', () => ({
@@ -126,7 +126,7 @@ describe('TemplateControlls — fieldset logic', () => {
     patchTemplate: jest.fn(),
     deleteTemplate: jest.fn(),
     openRunWorkflowModal: jest.fn(),
-    setInfoWarnings: jest.fn(),
+    onTemplateDeleted: jest.fn(),
     ...overrides,
   });
 
@@ -190,7 +190,7 @@ describe('TemplateControlls — fieldset logic', () => {
     template.isActive = false;
 
     render(React.createElement(TemplateControlls, makeProps({ template, patchTemplate })));
-    userEvent.click(screen.getByRole('button', { name: new RegExp(formatMsg('template.enable-template')) }));
+    userEvent.click(screen.getByRole('button', { name: new RegExp(formatMsg('templates.enable-template-button')) }));
 
     expect(dispatch).toHaveBeenCalledWith(setTemplateValidationErrors([validationError]));
     expect(patchTemplate).not.toHaveBeenCalled();
@@ -206,11 +206,69 @@ describe('TemplateControlls — fieldset logic', () => {
     template.isActive = false;
 
     render(React.createElement(TemplateControlls, makeProps({ template, patchTemplate })));
-    userEvent.click(screen.getByRole('button', { name: new RegExp(formatMsg('template.enable-template')) }));
+    userEvent.click(screen.getByRole('button', { name: new RegExp(formatMsg('templates.enable-template-button')) }));
 
     expect(NotificationManager.warning).toHaveBeenCalledWith({
       message: formatMsg('validation.task-performers-empty'),
     });
     expect(patchTemplate).not.toHaveBeenCalled();
+  });
+});
+
+describe('TemplateControlls — FIRST STEP DELETE toggle', () => {
+  const makeProps = (overrides: Partial<ITemplateControllsProps> = {}) => ({
+    template: getTemplate('5'),
+    templateStatus: ETemplateStatus.Saved,
+    isSubscribed: false,
+    cloneTemplate: jest.fn(),
+    patchTemplate: jest.fn(),
+    deleteTemplate: jest.fn(),
+    openRunWorkflowModal: jest.fn(),
+    onTemplateDeleted: jest.fn(),
+    ...overrides,
+  });
+
+  const formatMsg = (id: string) => intlMock.formatMessage({ id });
+
+  it('enables starterCanDelete via patchTemplate when clicking disabled switch', () => {
+    const patchTemplate = jest.fn();
+    const template = { ...getTemplate('5'), starterCanDelete: false };
+
+    render(React.createElement(TemplateControlls, makeProps({ template, patchTemplate })));
+
+    const switches = screen.getAllByRole('switch');
+    const firstStepDeleteSwitch = switches[switches.length - 1];
+
+    expect(firstStepDeleteSwitch).toHaveAttribute('aria-checked', 'false');
+
+    userEvent.click(firstStepDeleteSwitch);
+
+    expect(patchTemplate).toHaveBeenCalledTimes(1);
+    expect(patchTemplate).toHaveBeenCalledWith({ changedFields: { starterCanDelete: true } });
+  });
+
+  it('disables starterCanDelete via patchTemplate when clicking enabled switch', () => {
+    const patchTemplate = jest.fn();
+    const template = { ...getTemplate('5'), starterCanDelete: true };
+
+    render(React.createElement(TemplateControlls, makeProps({ template, patchTemplate })));
+
+    const switches = screen.getAllByRole('switch');
+    const firstStepDeleteSwitch = switches[switches.length - 1];
+
+    expect(firstStepDeleteSwitch).toHaveAttribute('aria-checked', 'true');
+
+    userEvent.click(firstStepDeleteSwitch);
+
+    expect(patchTemplate).toHaveBeenCalledTimes(1);
+    expect(patchTemplate).toHaveBeenCalledWith({ changedFields: { starterCanDelete: false } });
+  });
+
+  it('shows explanation tooltip when hovering FIRST STEP DELETE label', async () => {
+    render(React.createElement(TemplateControlls, makeProps()));
+
+    userEvent.hover(screen.getByText('templates.first-step-delete'));
+
+    expect(await screen.findByText(formatMsg('templates.first-step-delete-tooltip'))).toBeInTheDocument();
   });
 });

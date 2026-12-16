@@ -7,7 +7,7 @@ import { ExtraFieldsLabels } from '../ExtraFields/utils/ExtraFieldsLabels';
 import { getVariables } from '../TaskForm/utils/getTaskVariables';
 import { FieldsetOutputsPreview } from '../FieldsetOutputsPreview/FieldsetOutputsPreview';
 
-import { ITemplateTaskClient } from '../../../types/template';
+import type { ITemplateTaskClient } from '../../../types/template';
 import { ETaskFormParts } from '../types';
 
 import { TaskItemUsers } from './TaskItemUsers';

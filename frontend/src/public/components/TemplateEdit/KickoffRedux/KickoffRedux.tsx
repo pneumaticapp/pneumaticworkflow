@@ -1,6 +1,5 @@
-import * as React from 'react';
-import { useMemo } from 'react';
-import { IntlShape } from 'react-intl';
+import React, { useMemo } from 'react';
+import type { IntlShape } from 'react-intl';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { getEmptyField } from './utils/getEmptyField';
@@ -14,25 +13,20 @@ import {
   createFieldsetBinding,
   moveMergedRow,
   normalizeMergedTaskOutputOrders,
-  TMergedTaskOutputRow,
 } from '../TaskOutputFlow/mergeTaskOutputFlow';
+import type { TMergedTaskOutputRow } from '../TaskOutputFlow/mergeTaskOutputFlow';
 import { MergedOutputRows } from '../TaskOutputFlow/MergedOutputRows';
 
 import { KickoffMenu } from './KickoffMenu';
 import { IntlMessages } from '../../IntlMessages';
-import {
-  EExtraFieldType,
-  IExtraField,
-  ETemplateParts,
-  ITemplateKickoffClient,
-  ITemplateClient,
-} from '../../../types/template';
-import { IFieldsetCatalogItem } from '../../../types/fieldset';
+import { ETemplateParts } from '../../../types/template';
+import type { EExtraFieldType, IExtraField, ITemplateKickoffClient, ITemplateClient } from '../../../types/template';
+import type { IFieldsetCatalogItem } from '../../../types/fieldset';
 import { isArrayWithItems } from '../../../utils/helpers';
 import { ExtraFieldsMap } from '../ExtraFields/utils/ExtraFieldsMap';
 import { ExtraFieldIcon } from '../ExtraFields/utils/ExtraFieldIcon';
 import { getEditedFields } from '../ExtraFields/utils/getEditedFields';
-import { ETemplateStatus } from '../../../types/redux';
+import type { ETemplateStatus } from '../../../redux/template/types';
 import { ExtraFieldsLabels } from '../ExtraFields/utils/ExtraFieldsLabels';
 import { getEmptyKickoff } from '../../../utils/template';
 import { useHashLink } from '../../../hooks/useHashLink';
@@ -52,6 +46,9 @@ export interface IKickoffReduxProps {
   accountId: number;
   templateStatus: ETemplateStatus;
   setKickoff(value: ITemplateKickoffClient): void;
+  forceOpen?: boolean;
+  embedded?: boolean;
+  onOpenChange?(isOpen: boolean): void;
 }
 
 export function KickoffRedux({
@@ -59,9 +56,18 @@ export function KickoffRedux({
   intl: { formatMessage },
   setKickoff,
   accountId,
+  forceOpen = false,
+  embedded = false,
+  onOpenChange,
 }: IKickoffReduxProps) {
   const dispatch = useDispatch();
-  const [isOpen, setIsOpen] = React.useState(false);
+  const [isOpen, setIsOpen] = React.useState(forceOpen || embedded);
+
+  React.useEffect(() => {
+    if (forceOpen || embedded) {
+      setIsOpen(true);
+    }
+  }, [forceOpen, embedded]);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const variables = useWorkflowNameVariables(kickoff);
   const datasetOptions = useDatasetOptions(kickoff.fields);
@@ -89,7 +95,14 @@ export function KickoffRedux({
   ]);
 
   const toggleExpanded = () => {
-    setIsOpen(!isOpen);
+    if (embedded) {
+      onOpenChange?.(false);
+      return;
+    }
+
+    const nextIsOpen = !isOpen;
+    setIsOpen(nextIsOpen);
+    onOpenChange?.(nextIsOpen);
   };
 
   const handleChangeKickoff = (newKickoff: ITemplateKickoffClient) => {
@@ -233,7 +246,10 @@ export function KickoffRedux({
   };
 
   return (
-    <div className={styles['kick-off']} ref={containerRef}>
+    <div
+      className={embedded ? `${styles['kick-off']} ${styles['kick-off--embedded']}` : styles['kick-off']}
+      ref={containerRef}
+    >
       <KickoffMenu
         isKickoffOpen={isOpen}
         isClearDisabled={isKickoffCleared(kickoff)}
@@ -242,15 +258,19 @@ export function KickoffRedux({
       />
       <div
         className={styles['header']}
-        onClick={toggleExpanded}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            toggleExpanded();
-          }
-        }}
-        tabIndex={0}
-        role="button"
-        aria-label="Toggle expand"
+        onClick={embedded ? undefined : toggleExpanded}
+        onKeyDown={
+          embedded
+            ? undefined
+            : (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  toggleExpanded();
+                }
+              }
+        }
+        tabIndex={embedded ? undefined : 0}
+        role={embedded ? undefined : 'button'}
+        aria-label={embedded ? undefined : 'Toggle expand'}
       >
         <span className={styles['title']}>
           <IntlMessages id="template.kick-off-form-title" />

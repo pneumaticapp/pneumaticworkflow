@@ -1,8 +1,9 @@
-import * as React from 'react';
+import React from 'react';
 
-import { TTaskCheckableItemOwnProps, TaskCheckableItemContainer } from './TaskCheckableItem';
+import type { TTaskCheckableItemOwnProps } from './TaskCheckableItem/types';
+import { TaskCheckableItemContainer } from './TaskCheckableItem';
 
-import { ITask } from '../../../types/tasks';
+import type { ITask } from '../../../types/tasks';
 import { EWorkflowStatus } from '../../../types/workflow';
 
 export function createChecklistExtension(task: ITask) {
@@ -18,5 +19,7 @@ export function createChecklistExtension(task: ITask) {
     });
   });
 
-  return checks.map((check) => <TaskCheckableItemContainer {...check} />);
+  return checks.map((check) => (
+    <TaskCheckableItemContainer key={`${check.listApiName}_${check.itemApiName}`} {...check} />
+  ));
 }

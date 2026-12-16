@@ -6,6 +6,7 @@ from rest_framework.fields import CharField, Field, URLField
 
 from src.ai.exceptions import AIProviderException
 from src.ai.messages import MSG_AI_0001, MSG_AI_0018
+from src.accounts.messages import MSG_A_0058
 from src.ai.services.provider import AIProviderService
 from src.ai.tests.fixtures import create_test_provider
 from src.authentication.enums import AuthTokenType
@@ -160,7 +161,6 @@ def test_create__non_admin__permission_denied(api_client):
         'base_url': 'https://openrouter.ai/api/v1',
         'api_key': 'sk-or-v1-example',
     }
-    message = 'You do not have permission to perform this action.'
     api_client.token_authenticate(user=user)
 
     # act
@@ -171,7 +171,7 @@ def test_create__non_admin__permission_denied(api_client):
 
     # assert
     assert response.status_code == 403
-    assert response.data['detail'] == message
+    assert response.data['detail'] == MSG_A_0058
 
 
 def test_create__missing_base_url__validation_error(api_client, mocker):

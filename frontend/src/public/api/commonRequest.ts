@@ -1,4 +1,5 @@
-import axios, { AxiosInstance, AxiosRequestConfig, AxiosHeaders } from 'axios';
+import type { AxiosInstance, AxiosRequestConfig } from 'axios';
+import axios, { AxiosHeaders } from 'axios';
 import { logger } from '../utils/logger';
 import { ETimeouts } from '../constants/defaultValues';
 import { getAuthHeader } from '../../server/utils/getAuthHeader';
@@ -10,6 +11,8 @@ import { getCurrentToken } from '../utils/auth';
 import { envBackendURL } from '../constants/enviroment';
 import { isRequestCanceled } from '../utils/isRequestCanceled';
 import { isExpectedClientError } from '../utils/expectedClientErrors';
+// Brings the AxiosRequestConfig augmentation into ts-node's program (it ignores tsconfig include)
+import type {} from '../../typings/axios';
 
 import { InterceptorError } from './InterceptorError';
 import { createApiError } from './utils/createApiError';
@@ -20,31 +23,13 @@ export { InterceptorError };
 export type TRequestType = 'public' | 'local' | 'fileService';
 export type TResponseType = 'json' | 'text' | 'empty';
 
-export class ApiError extends InterceptorError {
-  status?: number;
-
-  data?: unknown;
-
-  [key: string]: unknown;
-
-  constructor(message: string, payload: unknown, status?: number) {
-    super(message);
-    this.name = 'ApiError';
-    this.data = payload;
-    this.status = status;
-    if (payload && typeof payload === 'object') {
-      Object.assign(this, payload);
-    }
-    Object.setPrototypeOf(this, ApiError.prototype);
-  }
-}
-
 interface ICommonRequestOptions {
   type: TRequestType;
   successStatusCodes: number[];
   shouldThrow: boolean;
   timeOut: number;
   responseType: TResponseType;
+  expectedErrorStatuses?: number[];
 }
 
 const DEFAULT_OPTIONS: ICommonRequestOptions = {
@@ -110,7 +95,8 @@ axiosInstance.interceptors.response.use(
 
     if (error.response) {
       const responseData = error.response.data;
-      if (isExpectedClientError(responseData)) {
+      const isExpectedStatus = Boolean(error.config?.expectedErrorStatuses?.includes(error.response.status));
+      if (isExpectedStatus || isExpectedClientError(responseData)) {
         logger.info('Response Error:', error.response.status, responseData);
       } else {
         logger.error('Response Error:', error.response.status, responseData);
@@ -187,6 +173,7 @@ export async function commonRequest<T>(
       withCredentials: type !== 'fileService',
       responseType: options.responseType === 'text' || options.responseType === 'empty' ? 'text' : 'json',
       validateStatus: (status) => successStatusCodes.includes(status),
+      expectedErrorStatuses: options.expectedErrorStatuses,
     };
 
     const response = await axiosInstance(fullUrl, config);

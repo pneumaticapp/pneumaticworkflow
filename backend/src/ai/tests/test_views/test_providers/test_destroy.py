@@ -2,6 +2,7 @@ import pytest
 
 from src.ai.exceptions import AIProviderException
 from src.ai.messages import MSG_AI_0005
+from src.accounts.messages import MSG_A_0058
 from src.ai.models import AIAgent, AIProvider
 from src.ai.services.provider import AIProviderService
 from src.authentication.enums import AuthTokenType
@@ -207,7 +208,6 @@ def test_destroy__non_admin__permission_denied(api_client):
     provider.api_key = 'sk-or-v1-example'
     provider.save()
     path = f'/ai/providers/{provider.id}'
-    message = 'You do not have permission to perform this action.'
     api_client.token_authenticate(user=user)
 
     # act
@@ -217,7 +217,7 @@ def test_destroy__non_admin__permission_denied(api_client):
 
     # assert
     assert response.status_code == 403
-    assert response.data['detail'] == message
+    assert response.data['detail'] == MSG_A_0058
 
 
 def test_destroy__not_found__not_found(api_client):
@@ -229,7 +229,6 @@ def test_destroy__not_found__not_found(api_client):
     user = create_test_owner(account=account)
     non_existent_id = 999999
     path = f'/ai/providers/{non_existent_id}'
-    message = 'Not found.'
     api_client.token_authenticate(user=user)
 
     # act
@@ -239,7 +238,7 @@ def test_destroy__not_found__not_found(api_client):
 
     # assert
     assert response.status_code == 404
-    assert response.data['detail'] == message
+    assert response.data['detail'].code == 'not_found'
 
 
 def test_destroy__another_account__not_found(api_client):
@@ -258,7 +257,6 @@ def test_destroy__another_account__not_found(api_client):
     provider.api_key = 'sk-or-v1-example'
     provider.save()
     path = f'/ai/providers/{provider.id}'
-    message = 'Not found.'
     api_client.token_authenticate(user=user)
 
     # act
@@ -268,7 +266,7 @@ def test_destroy__another_account__not_found(api_client):
 
     # assert
     assert response.status_code == 404
-    assert response.data['detail'] == message
+    assert response.data['detail'].code == 'not_found'
 
 
 def test_destroy__soft_deleted__not_found(api_client):
@@ -287,7 +285,6 @@ def test_destroy__soft_deleted__not_found(api_client):
     provider.save()
     provider.delete()
     path = f'/ai/providers/{provider.id}'
-    message = 'Not found.'
     api_client.token_authenticate(user=user)
 
     # act
@@ -297,7 +294,7 @@ def test_destroy__soft_deleted__not_found(api_client):
 
     # assert
     assert response.status_code == 404
-    assert response.data['detail'] == message
+    assert response.data['detail'].code == 'not_found'
 
 
 def test_destroy__service_exception__validation_error(api_client, mocker):

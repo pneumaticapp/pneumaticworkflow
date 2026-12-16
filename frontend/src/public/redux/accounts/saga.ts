@@ -1,5 +1,5 @@
 import { all, call, fork, put, select, takeEvery, takeLatest } from 'redux-saga/effects';
-import { PayloadAction } from '@reduxjs/toolkit';
+import type { PayloadAction } from '@reduxjs/toolkit';
 import {
   teamFetchFailed,
   teamFetchFinished,
@@ -14,7 +14,6 @@ import {
   usersFetchStarted,
   activeUsersCountFetchFinished,
   loadActiveUsersCount,
-  closeCreateUserModal,
   closeDeleteUserModal,
   openDeleteUserModal,
   userListSortingChanged,
@@ -29,9 +28,12 @@ import {
   changeUserManager,
   loadChangeUserReports,
   changeUserReports,
+  resendUserInvite,
 } from './slice';
 
-import {
+import { EDeleteUserModalState } from './types';
+import type {
+  IAccounts,
   IChangeUserAdminProps,
   TOpenDeleteUserModalPayload,
   TDeleteUserPayload,
@@ -40,19 +42,22 @@ import {
 } from './types';
 
 import { getAccountsStore } from '../selectors/user';
-import { EUserListSorting, EUserStatus, ICreateUserRequest, TUserListItem } from '../../types/user';
-import { EDeleteUserModalState, IAccounts } from '../../types/redux';
+import { EUserListSorting, EUserStatus } from '../../types/user';
+import type { ICreateUserRequest, TAuthUserResult, TUserListItem } from '../../types/user';
 
 import { getErrorMessage } from '../../utils/getErrorMessage';
-import { getUsers, TResponseUser } from '../../api/getUsers';
-import { getPlan, TGetPlanResponse } from '../../api/getPlan';
-import { authUserSuccess, makeStripePayment, TAuthUserResult } from '../auth/actions';
+import { getUsers } from '../../api/getUsers';
+import type { TResponseUser } from '../../api/types';
+import { getPlan } from '../../api/getPlan';
+import type { TGetPlanResponse } from '../../api/getPlan';
+import { authUserSuccess, makeStripePayment } from '../auth/actions';
 import { ERoutes } from '../../constants/routes';
 import { changeUserPermissions } from '../../api/changeUserPermissions';
 import { NotificationManager } from '../../components/UI/Notifications';
 import { deleteUser } from '../../api/deleteUser';
 import { declineInvite } from '../../api/declineInvite';
-import { countUserWorkflows, TCountUserWorkflowsResponse } from '../../api/countUserWorkflows';
+import { countUserWorkflows } from '../../api/countUserWorkflows';
+import type { TCountUserWorkflowsResponse } from '../../api/countUserWorkflows';
 import { reassignWorkflows } from '../../api/reassignWorkflows';
 import { ESubscriptionPlan } from '../../types/account';
 import { logger } from '../../utils/logger';
@@ -60,12 +65,15 @@ import { setSentryUser } from '../../utils/sentryUser';
 import { setGeneralLoaderVisibility } from '../general/actions';
 import { auth } from '../../api/auth';
 import { startFreeSubscription } from '../../api/startFreeSubscription';
-import { getActiveUsersCount, IGetActiveUsersCountResponse } from '../../api/getActiveUsersCount';
+import { getActiveUsersCount } from '../../api/getActiveUsersCount';
+import type { IGetActiveUsersCountResponse } from '../../api/getActiveUsersCount';
 import { getActiveUsers, sortUsersByStatus, sortUsersByNameAsc, sortUsersByNameDesc } from '../../utils/users';
 import { getAccountPlan } from '../selectors/accounts';
 import { getAbsolutePath } from '../../utils/getAbsolutePath';
 import { createUser as createUserApi } from '../../api/createUser';
 import { editTeamUser } from '../../api/editTeamUser';
+import { resendInvite } from '../../api/resendInvite';
+import { submitCreatePerformer } from '../team/utils/submitCreatePerformer';
 
 /**
  * The backend API returns `subordinates_ids` (camelCased to `subordinatesIds`),
@@ -172,6 +180,7 @@ function* fetchTeam() {
     const rawUsers: TUserListItem[] = yield getUsers({
       type: 'user',
       status: [EUserStatus.Active, EUserStatus.Invited],
+      isAi: false,
     });
     const users = rawUsers.map(normalizeUserReportIds);
 
@@ -354,9 +363,8 @@ function* startFreeSubscriptionSaga() {
 
 function* createUserSaga({ payload }: PayloadAction<ICreateUserRequest>) {
   try {
-    yield call(createUserApi, payload);
+    yield call(submitCreatePerformer, call(createUserApi, payload));
     NotificationManager.success({ message: 'team.create-user-success-msg' });
-    yield put(closeCreateUserModal());
 
     yield put(teamFetchStarted({}));
     yield put(usersFetchStarted());
@@ -364,6 +372,19 @@ function* createUserSaga({ payload }: PayloadAction<ICreateUserRequest>) {
   } catch (error) {
     NotificationManager.notifyApiError(error, { message: getErrorMessage(error) });
     logger.error('failed to create user', error);
+  }
+}
+
+export function* resendUserInviteSaga({ payload: userId }: PayloadAction<number>) {
+  yield put(setGeneralLoaderVisibility(true));
+  try {
+    yield call(resendInvite, userId);
+    NotificationManager.success({ message: 'team.resend-invite-success-msg' });
+  } catch (error) {
+    NotificationManager.warning({ message: getErrorMessage(error) });
+    logger.error('failed to resend invite', error);
+  } finally {
+    yield put(setGeneralLoaderVisibility(false));
   }
 }
 
@@ -423,6 +444,10 @@ export function* watchCreateUser() {
   yield takeEvery(createUser.type, createUserSaga);
 }
 
+export function* watchResendUserInvite() {
+  yield takeEvery(resendUserInvite.type, resendUserInviteSaga);
+}
+
 export function* rootSaga() {
   yield all([
     fork(watchFetchUser),
@@ -439,5 +464,6 @@ export function* rootSaga() {
     fork(watchCreateUser),
     fork(watchChangeUserManager),
     fork(watchChangeUserReports),
+    fork(watchResendUserInvite),
   ]);
 }

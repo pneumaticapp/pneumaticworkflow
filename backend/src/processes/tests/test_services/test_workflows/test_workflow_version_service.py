@@ -87,6 +87,7 @@ class TestWorkflowUpdateVersionService:
             description='Old desc',
             reminder_notification=False,
             completion_notification=False,
+            starter_can_delete=False,
         )
         workflow = create_test_workflow(
             user=account_owner,
@@ -97,6 +98,7 @@ class TestWorkflowUpdateVersionService:
         template.description = 'New desc'
         template.reminder_notification = True
         template.completion_notification = True
+        template.starter_can_delete = True
         template.save()
         user = create_test_admin(account=account)
         template.owners.all().delete()
@@ -182,6 +184,7 @@ class TestWorkflowUpdateVersionService:
             finalizable=template.finalizable,
             reminder_notification=template.reminder_notification,
             completion_notification=template.completion_notification,
+            starter_can_delete=True,
             version=template_version.version,
             force_save=True,
         )
@@ -207,6 +210,63 @@ class TestWorkflowUpdateVersionService:
         assert WorkflowPermissionService(workflow).has_view(user=user)
         assert_guardian_manage(workflow, user)
         assert_guardian_view(workflow, user)
+
+    def test_update_from_version__without_starter_can_delete__set_default(
+        self,
+        mocker,
+    ):
+
+        # arrange
+        account = create_test_account()
+        account_owner = create_test_owner(account=account)
+        template = create_test_template(
+            user=account_owner,
+            is_active=True,
+            tasks_count=1,
+            starter_can_delete=True,
+        )
+        workflow = create_test_workflow(
+            user=account_owner,
+            template=template,
+        )
+        template_version = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+        data = template_version.data
+        del data['starter_can_delete']
+        mocker.patch(
+            'src.processes.services.workflows.kickoff_version.'
+            'KickoffUpdateVersionService.update_from_version',
+        )
+        workflow_service_update_mock = mocker.patch(
+            'src.processes.services.workflows.workflow.WorkflowService.'
+            'partial_update',
+            return_value=workflow,
+        )
+        mocker.patch(
+            'src.processes.services.workflows.workflow_version.'
+            'WorkflowUpdateVersionService._update_tasks_from_version',
+        )
+        mocker.patch(
+            'src.processes.services.workflow_action.WorkflowActionService'
+            '.update_tasks_status',
+        )
+        version_service = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=account_owner,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act
+        version_service.update_from_version(
+            data=data,
+            version=template_version.version,
+        )
+
+        # assert
+        call_kwargs = workflow_service_update_mock.call_args.kwargs
+        assert call_kwargs['starter_can_delete'] is False
 
     def test_update_from_version__all_instances__ok(self):
 

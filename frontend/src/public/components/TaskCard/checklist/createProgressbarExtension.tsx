@@ -1,8 +1,9 @@
-import * as React from 'react';
+import React from 'react';
 
-import { ChecklistProgressbarContainer, TChecklistProgressbarOwnProps } from './ChecklistProgressbar';
+import type { TChecklistProgressbarOwnProps } from './ChecklistProgressbar';
+import { ChecklistProgressbarContainer } from './ChecklistProgressbar';
 
-import { ITask } from '../../../types/tasks';
+import type { ITask } from '../../../types/tasks';
 
 export function createProgressbarExtension(task: ITask) {
   const checklists: TChecklistProgressbarOwnProps[] = [];
@@ -13,5 +14,5 @@ export function createProgressbarExtension(task: ITask) {
     });
   });
 
-  return checklists.map((checklist) => <ChecklistProgressbarContainer {...checklist} />);
+  return checklists.map((checklist) => <ChecklistProgressbarContainer key={checklist.listApiName} {...checklist} />);
 }

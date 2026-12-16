@@ -3,10 +3,10 @@
 Django settings for src project.
 
 For more information on this file, see
-https://docs.djangoproject.com/en/2.2/topics/settings/
+https://docs.djangoproject.com/en/5.2/topics/settings/
 
 For the full list of settings and their values, see
-https://docs.djangoproject.com/en/2.2/ref/settings/
+https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 import datetime
 import os
@@ -15,6 +15,8 @@ from urllib.parse import urlparse
 
 from configurations import Configuration, values
 from corsheaders.defaults import default_headers
+
+from src.openapi.reference import API_DESCRIPTION, HEADER_SECURITY_SCHEMES
 from src.notifications.enums import EmailProvider
 
 
@@ -30,7 +32,6 @@ class Common(Configuration):
     # The separator is a dash.
 
     USE_I18N = True  # Enable translation system
-    USE_L10N = True  # Enable will display numbers and dates using locale
     LANGUAGE_CODE = env.get('LANGUAGE_CODE', 'en')
     from src.accounts.enums import Language
     if Language.ru == LANGUAGE_CODE:
@@ -39,6 +40,7 @@ class Common(Configuration):
         LANGUAGES = Language.EURO_CHOICES
     TIME_ZONE = 'UTC'
     USE_TZ = True
+    DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
 
     BASE_DIR = os.path.dirname(os.path.dirname(__file__))
     PROJECT_DIR = os.path.dirname(__file__)
@@ -119,6 +121,8 @@ class Common(Configuration):
     if EXTRA_ALLOWED_HOSTS:
         ALLOWED_HOSTS.extend(EXTRA_ALLOWED_HOSTS.split(' '))
 
+    CSRF_TRUSTED_ORIGINS = [BACKEND_URL]
+
     # CORS
     # Sets header:
     # Access-Control-Allow-Origin
@@ -168,6 +172,7 @@ class Common(Configuration):
         'rest_framework',
         'rest_framework_simplejwt',
         'drf_spectacular',
+        'src.openapi.apps.OpenApiConfig',
 
         'corsheaders',
 
@@ -212,6 +217,7 @@ class Common(Configuration):
         'django.middleware.csrf.CsrfViewMiddleware',
         'src.authentication.middleware.UserAgentMiddleware',
         'src.authentication.middleware.AuthMiddleware',
+        'src.logs.events.middleware.EventContextMiddleware',
         'src.authentication.middleware.UserLocaleMiddleware',
         'src.storage.middleware.FileServiceAuthMiddleware',
         'django.contrib.messages.middleware.MessageMiddleware',
@@ -247,15 +253,22 @@ class Common(Configuration):
 
     STATIC_URL = '/static/'
     STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
-    STATICFILES_STORAGE = (
-        'whitenoise.storage.CompressedManifestStaticFilesStorage'
-    )
+    STORAGES = {
+        'default': {
+            'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        },
+        'staticfiles': {
+            'BACKEND': (
+                'whitenoise.storage.CompressedManifestStaticFilesStorage'
+            ),
+        },
+    }
 
     REST_FRAMEWORK = {
         'DEFAULT_RENDERER_CLASSES': [
             'rest_framework.renderers.JSONRenderer',
         ],
-        'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+        'DEFAULT_SCHEMA_CLASS': 'src.openapi.schema.PneumaticAutoSchema',
         'DEFAULT_PERMISSION_CLASSES': (
             'rest_framework.permissions.IsAuthenticated',
         ),
@@ -303,31 +316,7 @@ class Common(Configuration):
 
     SPECTACULAR_SETTINGS = {
         'TITLE': 'Pneumatic Workflow API',
-        'DESCRIPTION': (
-            'The Pneumatic API gives you programmatic access to everything '
-            'you can do in the product — running workflows, managing tasks, '
-            'assigning performers, and integrating with internal systems.\n\n'
-
-            '### Authentication\n'
-            'Every request requires a `Bearer` token. You can find your '
-            'personal API key inside the app:\n'
-            '1. Go to **Integrations** in the left menu.\n'
-            '2. Copy your key from the **Your API Key** section.\n\n'
-            'Pass the key in the `Authorization` header:\n'
-            '```http\n'
-            'Authorization: Bearer <your_api_key>\n'
-            '```\n\n'
-
-            '### Why Use the API?\n'
-            '- **Custom Dashboards:** Pull live task counts and workflow '
-            'progress into your BI tools.\n'
-            '- **Automated Triggers:** Start new workflows automatically '
-            'when events happen in your CRM or ERP.\n'
-            '- **Task Sync:** Sync Pneumatic tasks to your internal task '
-            'trackers.\n'
-            '- **Webhook Integrations:** Subscribe to workflow events and '
-            'push data to Slack, email, or custom endpoints.'
-        ),
+        'DESCRIPTION': API_DESCRIPTION,
         'VERSION': '1.0.0',
         'SERVE_INCLUDE_SCHEMA': False,
         'SERVE_PERMISSIONS': [
@@ -335,17 +324,39 @@ class Common(Configuration):
         ],
         'SERVE_AUTHENTICATION': [],
         'PREPROCESSING_HOOKS': [
+            'src.openapi.preprocessing.include_legacy_http_methods',
             'src.openapi.preprocessing.exclude_private_endpoints',
         ],
+        'POSTPROCESSING_HOOKS': [
+            'drf_spectacular.hooks.postprocess_schema_enums',
+            'src.openapi.postprocessing.append_request_examples',
+        ],
+        'COMPONENT_SPLIT_REQUEST': True,
+        'APPEND_COMPONENTS': {
+            'securitySchemes': HEADER_SECURITY_SCHEMES,
+        },
         'SCHEMA_PATH_PREFIX': r'/',
         # Schema is at /api/schema/; without SERVERS OpenAPI clients use
         # /api as base and breaks real paths (/auth, /templates, …).
         'ENUM_NAME_OVERRIDES': {
+            'AIVendorSlugEnum': 'src.ai.enums.AIVendor.CHOICES',
+            'InvitedFromEnum': 'src.accounts.enums.SourceType.CHOICES',
+            'MenuSlugEnum': 'src.navigation.enums.MenuType.CHOICES',
+            'PageSlugEnum': 'src.pages.enums.PageType.CHOICES',
+            'TaskStatusEnum': 'src.processes.enums.TaskStatus.CHOICES',
+            'TemplatePerformerTypeEnum': (
+                'src.processes.enums.PerformerType.choices'
+            ),
+            'UserLanguageEnum': 'src.accounts.enums.Language.EURO_CHOICES',
             'UserStatusEnum': 'src.accounts.enums.UserStatus.CHOICES',
+            'UserGroupTypeEnum': 'src.accounts.enums.UserGroupType.CHOICES',
             'WorkflowStatusEnum': 'src.processes.enums.WorkflowStatus.CHOICES',
             'FieldTypeEnum': 'src.processes.enums.FieldType.CHOICES',
+            'PredicateFieldTypeEnum': (
+                'src.processes.enums.PredicateType.CHOICES'
+            ),
             'WorkflowEventTypeEnum': (
-                'src.processes.enums.WorkflowEventType.CHOICES'
+                'src.openapi.workflow_enums.WORKFLOW_EVENT_TYPE_CHOICES'
             ),
             'PerformerTypeEnum': (
                 'src.processes.enums.PerformerType.filter_choices'
@@ -356,7 +367,10 @@ class Common(Configuration):
                 'src.authentication.enums.ResetPasswordStatus.CHOICES'
             ),
         },
-        'SERVERS': [{'url': '/', 'description': 'Pneumatic Core API Server'}],
+        'SERVERS': [{
+            'url': BACKEND_URL.rstrip('/'),
+            'description': 'Pneumatic Core API Server',
+        }],
         'TAGS': [
             {
                 'name': 'Accounts',
@@ -527,6 +541,7 @@ class Common(Configuration):
         'src.accounts.tasks',
         'src.analysis.tasks',
         'src.authentication.tasks',
+        'src.logs.events.tasks',
         'src.notifications.tasks',
         'src.payment.tasks',
         'src.processes.tasks.delay',
@@ -538,6 +553,20 @@ class Common(Configuration):
         'src.ai.tasks',
         'src.storage.tasks',
     ]
+
+    # An unset backend disables the journal. An enabled backend requires
+    # valid URLs and positive stream/batch sizes (LogsConfig.ready).
+    LOGS_SERVICE_NAME = 'pneumatic-backend'
+    LOGS_DEFAULT_CONSUMER_IDLE_MS = 60000
+    LOGS_CONSUMER_INTERVAL_SECONDS = 5
+
+    LOGS_BACKEND = env.get('LOGS_BACKEND')
+    LOGS_REDIS_URL = env.get('LOGS_REDIS_URL')
+    LOGS_OTLP_ENDPOINT = env.get('LOGS_OTLP_ENDPOINT')
+    LOGS_STREAM_MAXLEN = int(env.get('LOGS_STREAM_MAXLEN') or 0)
+    LOGS_CONSUMER_BATCH_SIZE = int(env.get('LOGS_CONSUMER_BATCH_SIZE') or 0)
+
+    LOGS_SERVICE_VERSION = env.get('RELEASE')
 
     # reCaptcha
     DRF_RECAPTCHA_SITE_KEY = env.get('RECAPTCHA_SITE_KEY') or 'key'
@@ -638,6 +667,10 @@ class Common(Configuration):
 
 class Testing(Common):
 
+    # No event reaches Redis unless a test asks for it
+    # (fixture events_enabled of src/logs/events/tests).
+    LOGS_BACKEND = None
+
     # CELERY_ALWAYS_EAGER mean that Celery will not schedule tasks
     # to run as it would regularly do, via sending a message to the broker.
     # Instead, it will run it inside the process that is calling the task
@@ -721,7 +754,13 @@ class Development(Common):
         'default': {
             'BACKEND': 'channels_redis.core.RedisChannelLayer',
             'CONFIG': {
-                'hosts': [env.get('CHANNELS_REDIS_URL', '')],
+                'hosts': [
+                    {
+                        'address': env.get('CHANNELS_REDIS_URL', ''),
+                        'socket_timeout': None,
+                        'protocol': 2,
+                    },
+                ],
             },
         },
     }

@@ -4,7 +4,7 @@ from typing import Dict, Optional, Set
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
-from django.contrib.postgres.fields import JSONField
+from django.db.models import JSONField
 from django.contrib.postgres.search import SearchVectorField
 from django.db import models
 from django.db.models import Manager, Q, UniqueConstraint
@@ -172,7 +172,7 @@ class Account(SoftDeleteModel):
         return True
 
     @property
-    def is_subscribed(self):
+    def is_subscribed(self) -> Optional[bool]:
 
         """ Return True if the user has active subscription or trial """
 
@@ -194,7 +194,7 @@ class Account(SoftDeleteModel):
         )
 
     @property
-    def trial_is_active(self):
+    def trial_is_active(self) -> bool:
         current_date = timezone.now()
         return bool(
             not self.trial_ended

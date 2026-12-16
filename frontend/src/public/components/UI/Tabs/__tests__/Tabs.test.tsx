@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -96,5 +96,19 @@ describe('Tabs — active tab and click behavior', () => {
     userEvent.click(screen.getByRole('button', { name: 'First' }));
 
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tabs — variant', () => {
+  it('renders the default track without the pill modifier', () => {
+    render(React.createElement(Tabs, makeProps()));
+
+    expect(getTabButtons()[0].parentElement?.className).not.toContain('container_pill');
+  });
+
+  it('adds the pill modifier to the track for the pill variant', () => {
+    render(React.createElement(Tabs, makeProps({ variant: 'pill' })));
+
+    expect(getTabButtons()[0].parentElement?.className).toContain('container_pill');
   });
 });

@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { render, screen } from '@testing-library/react';
 
 import { ExtraFieldRadio } from '../ExtraFieldRadio';
@@ -20,13 +20,6 @@ jest.mock('../../utils/OutputFieldContent', () => ({
 jest.mock('../../../../UI/Fields/RadioButton', () => ({
   RadioButton: jest.fn(({ title }: { title: string }) =>
     React.createElement('span', { 'data-testid': `radio-${title}` }, title),
-  ),
-}));
-
-jest.mock('react-input-autosize', () => ({
-  __esModule: true,
-  default: jest.fn(({ value, onChange, placeholder }: { value: string; onChange: () => void; placeholder: string }) =>
-    React.createElement('input', { value: value || '', onChange, placeholder }),
   ),
 }));
 

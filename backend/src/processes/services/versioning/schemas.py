@@ -307,4 +307,5 @@ class TemplateSchemaV1(serializers.ModelSerializer):
             'wf_name_template',
             'reminder_notification',
             'completion_notification',
+            'starter_can_delete',
         )

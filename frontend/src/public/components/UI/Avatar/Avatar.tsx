@@ -1,29 +1,13 @@
-import * as React from 'react';
+import React from 'react';
 import classnames from 'classnames';
 
-import { EUserStatus, IUnsavedUser, TUserType } from '../../../types/user';
+import { EUserStatus } from '../../../types/user';
 import { getUserFullName } from '../../../utils/users';
 import { CustomTooltip } from '../CustomTooltip';
 import { ExternalUserAvatarIcon, GroupIcon, GuestUserAvatarIcon, PneumaticAvatarIcon } from '../../icons';
+import type { IAvatarProps, TAvatarSize } from './types';
 
 import styles from './Avatar.css';
-
-export type TAvatarUser = Partial<Pick<IUnsavedUser, 'firstName' | 'lastName' | 'email' | 'status' | 'photo'>> & {
-  type?: TUserType;
-};
-type TAvatarSize = 'xxl' | 'xl' | 'lg' | 'md' | 'sm';
-
-export interface IAvatarProps {
-  isSystemAvatar?: boolean;
-  user?: TAvatarUser;
-  size?: TAvatarSize;
-  isEmpty?: boolean;
-  sizeMobile?: TAvatarSize;
-  containerClassName?: string;
-  className?: string;
-  showInitials?: boolean;
-  withTooltip?: boolean;
-}
 
 export const getBackgroundColor = (fullName: string) => {
   const name = [...fullName];
@@ -93,7 +77,12 @@ export function Avatar({
     }
 
     if (user?.type === 'group') {
-      return <GroupIcon className={classnames(styles['avatar'], styles['is-group'], ...sizeClasses, className)} />;
+      return (
+        <GroupIcon
+          data-testid="avatar-group-icon"
+          className={classnames(styles['avatar'], styles['is-group'], ...sizeClasses, className)}
+        />
+      );
     }
 
     const notRegistratedStatues = [EUserStatus.Invited, EUserStatus.External];
@@ -116,13 +105,17 @@ export function Avatar({
         style={{ backgroundColor: `${backgroundColor}` }}
         className={classnames(styles['avatar'], ...sizeClasses, className)}
       >
-        {showInitials && <span className={styles['initials']}>{initials}</span>}
+        {showInitials && (
+          <span data-testid="avatar-initials" className={styles['initials']}>
+            {initials}
+          </span>
+        )}
       </div>
     );
   };
 
   return (
-    <div className={containerClassName} ref={tooltipTargerRef}>
+    <div data-testid="avatar" className={containerClassName} ref={tooltipTargerRef}>
       {renderImage()}
       {withTooltip && <CustomTooltip target={tooltipTargerRef} tooltipText={fullName} />}
     </div>

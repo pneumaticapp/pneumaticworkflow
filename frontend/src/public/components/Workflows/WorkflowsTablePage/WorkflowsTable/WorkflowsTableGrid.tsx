@@ -5,7 +5,7 @@ import { SKELETON_ROWS } from './constants';
 import { defaultSystemSkeletonTable } from './Columns/Cells';
 import { SkeletonDefaultCell80 } from './Columns/Cells/SystemDefaultColumns';
 import { Skeleton } from '../../../UI/Skeleton';
-import { CustomHeaderGroup, TableColumns, WorkflowsTableGridProps } from './types';
+import type { TCustomHeaderGroup, TTableColumns, IWorkflowsTableGridProps } from './types';
 
 import styles from './WorkflowsTable.css';
 
@@ -22,7 +22,7 @@ export function WorkflowsTableGrid({
   shouldSkeletonBody,
   shouldSkeletonDefaultTable,
   shouldSkeletonOptionalTable,
-}: WorkflowsTableGridProps) {
+}: IWorkflowsTableGridProps) {
   const { getTableProps, getTableBodyProps, headerGroups, rows, prepareRow } = table;
 
   const getTableBodyContent = () => {
@@ -65,6 +65,7 @@ export function WorkflowsTableGrid({
                   minWidth: colWidths[cell.column.id],
                 },
               })}
+              key={cell.column.id}
               className={styles['column']}
             >
               {shouldSkeletonOptionalTable || shouldSkeletonBody ? (
@@ -101,8 +102,8 @@ export function WorkflowsTableGrid({
           </tr>
         ) : (
           headerGroups.map((headerGroup) => (
-            <tr {...headerGroup.getHeaderGroupProps()}>
-              {headerGroup.headers.map((column: CustomHeaderGroup<TableColumns>) => (
+            <tr {...headerGroup.getHeaderGroupProps()} key={headerGroup.id}>
+              {headerGroup.headers.map((column: TCustomHeaderGroup<TTableColumns>) => (
                 <th
                   {...column.getHeaderProps({
                     style: {
@@ -112,6 +113,7 @@ export function WorkflowsTableGrid({
                       minWidth: colWidths[column.id],
                     },
                   })}
+                  key={column.id}
                   className={classNames(styles['column-header'], styles['column'])}
                 >
                   {shouldSkeletonOptionalTable ? <SkeletonDefaultCell80 /> : column.render('Header')}

@@ -15,7 +15,8 @@ class PermissionDoc:
         'template token'
     )
     PublicTemplatePermission = (
-        'Valid public or embedded template token'
+        'Valid public or embedded template token. A token for a missing or '
+        'inactive template returns 401.'
     )
 
     # Account gates
@@ -42,7 +43,8 @@ class PermissionDoc:
     )
     TemplatePresetPermission = (
         'Preset author, account owner, or admin '
-        'template owner (for account presets)'
+        'template owner (for account presets). Authenticated requests for '
+        'missing or inaccessible presets return 403.'
     )
 
     # Features
@@ -67,6 +69,11 @@ class PermissionDoc:
     WorkflowOwnerPermission = (
         'Admin/account owner who started the workflow'
     )
+    WorkflowDeletePermission = (
+        'Admin/account owner who owns the workflow; or the workflow '
+        'starter if the template has starter_can_delete enabled and '
+        'no workflow task is completed yet'
+    )
     GuestWorkflowPermission = (
         'Guest user with access to this workflow'
     )
@@ -74,7 +81,8 @@ class PermissionDoc:
         'Guest user with access to workflow events'
     )
     WorkflowCommentPermission = (
-        'Workflow member or guest with comment access'
+        'Workflow member or guest with comment access. Authenticated '
+        'requests for missing or inaccessible workflows return 403.'
     )
 
     # Tasks
@@ -90,11 +98,12 @@ class PermissionDoc:
         'Admin/account owner who owns the workflow'
     )
     TaskCompletePermission = (
-        'Task performer (user/group) or guest '
-        'assigned to this task'
+        'Account owner, or task performer (user/group) '
+        'or guest assigned to this task'
     )
     TaskRevertPermission = (
-        'Task performer who can revert a completed task'
+        'Account owner or task performer who can '
+        'revert a completed task'
     )
     TaskCommentPermission = (
         'Task member or guest with comment access'
@@ -105,10 +114,12 @@ class PermissionDoc:
 
     # Comments
     CommentEditPermission = (
-        'Comment author (can edit/delete own comments)'
+        'Comment author (can edit/delete own comments). Authenticated '
+        'requests for missing or inaccessible comments return 403.'
     )
     CommentReactionPermission = (
-        'Workflow member with access to react to comments'
+        'Workflow member with access to react to comments. Authenticated '
+        'requests for missing or inaccessible comments return 403.'
     )
 
     # Tenants

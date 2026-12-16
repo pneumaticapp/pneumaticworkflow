@@ -1,7 +1,13 @@
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import Http404
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework.decorators import action
 from rest_framework.mixins import ListModelMixin, RetrieveModelMixin
 from rest_framework.pagination import LimitOffsetPagination
@@ -26,7 +32,6 @@ from src.accounts.serializers.accounts import AccountCacheSerializer
 from src.accounts.serializers.user import (
     UserPrivilegesSerializer,
     UserSerializer,
-    UserWebsocketSerializer,
     VacationActivateSerializer,
 )
 from src.accounts.serializers.users import (
@@ -60,19 +65,22 @@ from src.generics.permissions import (
     IsAuthenticated,
     UserIsAuthenticated,
 )
-from src.notifications.tasks import send_user_updated_notification
-from src.openapi import (
+from src.logs.events import AuditEventService
+from src.openapi.permission_docs import (
     ACCESS_ACCOUNT_OWNER,
     ACCESS_ADMIN_BASE,
     ACCESS_AUTH_LITE,
-    CountResponseSerializer,
+)
+from src.openapi.serializers import CountResponseSerializer
+from src.openapi.responses import (
     EMPTY,
+    FILTER_VALIDATION_ERROR,
     FORBIDDEN,
     NOT_FOUND,
     UNAUTHORIZED,
-    USERS_LIST_PARAMS,
     VALIDATION_ERROR,
 )
+from src.openapi.parameters import USERS_LIST_PARAMS
 from src.utils.validation import raise_validation_error
 
 UserModel = get_user_model()
@@ -86,6 +94,7 @@ UserModel = get_user_model()
         parameters=USERS_LIST_PARAMS,
         responses={
             200: UserSerializer,
+            400: FILTER_VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
         },
@@ -235,6 +244,13 @@ class UsersViewSet(
             )
         except UserServiceException as ex:
             raise_validation_error(message=ex.message)
+        # Here and not in UserService.create: the sign up and the tenant
+        # owner go through the same method and are not an admin action.
+        AuditEventService.user_created(
+            user=request.user,
+            auth_type=request.token_type,
+            target=user,
+        )
         return self.response_ok(UserSerializer(instance=user).data)
 
     @extend_schema(
@@ -293,7 +309,7 @@ class UsersViewSet(
         summary='Deactivate user',
         description=ACCESS_ADMIN_BASE,
         responses={
-            200: EMPTY,
+            204: EMPTY,
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -321,7 +337,7 @@ class UsersViewSet(
         description=ACCESS_ACCOUNT_OWNER,
         parameters=USERS_LIST_PARAMS,
         responses={
-            200: UserPrivilegesSerializer,
+            200: UserPrivilegesSerializer(many=True),
             401: UNAUTHORIZED,
             403: FORBIDDEN,
         },
@@ -336,7 +352,7 @@ class UsersViewSet(
         summary='Toggle user admin status',
         description=ACCESS_ADMIN_BASE,
         responses={
-            200: EMPTY,
+            204: EMPTY,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
             404: NOT_FOUND,
@@ -348,15 +364,13 @@ class UsersViewSet(
         url_path='toggle-admin',
     )
     def toggle_admin(self, request, *args, **kwargs):
-        user = self.get_object()
-        user.is_admin = not user.is_admin
-        user.save(update_fields=['is_admin'])
-        self.identify(user)
-        send_user_updated_notification.delay(
-            logging=request.user.account.log_api_requests,
-            account_id=request.user.account_id,
-            user_data=UserWebsocketSerializer(user).data,
+        service = UserService(
+            instance=self.get_object(),
+            user=request.user,
+            is_superuser=request.is_superuser,
+            auth_type=request.token_type,
         )
+        service.toggle_admin()
         return self.response_ok()
 
     @extend_schema(
@@ -365,7 +379,7 @@ class UsersViewSet(
         description=ACCESS_ADMIN_BASE,
         request=ReassignSerializer,
         responses={
-            200: EMPTY,
+            204: EMPTY,
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -380,11 +394,17 @@ class UsersViewSet(
             service = ReassignService(
                 is_superuser=request.is_superuser,
                 auth_type=request.token_type,
+                request_user=request.user,
                 **serializer.validated_data,
             )
             service.reassign_everywhere()
         except ReassignServiceException as ex:
             raise_validation_error(message=ex.message)
+        AuditEventService.user_reassigned(
+            user=request.user,
+            auth_type=request.token_type,
+            **serializer.validated_data,
+        )
         return self.response_ok()
 
     # TODO uncomment in https://my.pneumatic.app/workflows/15691/
@@ -423,7 +443,39 @@ class UsersViewSet(
     #         return self.response_ok({'token': token})
 
     # TODO remove in https://my.pneumatic.app/workflows/15691/
-    @extend_schema(exclude=True)
+    @extend_schema(
+        tags=['Accounts'],
+        summary='Accept a legacy account transfer',
+        description=(
+            'Legacy email-link callback. No bearer authentication is '
+            'required; the transfer token authorizes the operation. '
+            'On success returns an HTML confirmation that redirects the '
+            'browser after three seconds. Invalid or expired tokens '
+            'redirect to the expired-invite page; an already accepted '
+            'transfer redirects to the application.'
+        ),
+        auth=[],
+        parameters=[
+            OpenApiParameter(
+                name='token',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                required=True,
+                description='Token from the account transfer email link.',
+            ),
+            OpenApiParameter(
+                name='Location',
+                type=OpenApiTypes.URI,
+                location=OpenApiParameter.HEADER,
+                response=[302],
+                description='Application or expired-invite page URL.',
+            ),
+        ],
+        responses={
+            (200, 'text/html'): OpenApiTypes.STR,
+            302: OpenApiResponse(description='Redirect after token check.'),
+        },
+    )
     @action(detail=True, methods=('get',))
     def transfer(self, request, pk=None):
         slz = AcceptTransferSerializer(
@@ -485,7 +537,11 @@ class UsersViewSet(
         )
         slz.is_valid(raise_exception=True)
         data = slz.validated_data
-        service = VacationDelegationService(user=user)
+        service = VacationDelegationService(
+            user=user,
+            request_user=request.user,
+            auth_type=request.token_type,
+        )
         user = service.activate(
             substitute_user_ids=data['substitute_user_ids'],
             absence_status=data['absence_status'],
@@ -498,6 +554,7 @@ class UsersViewSet(
         tags=['Accounts'],
         summary='Deactivate vacation for user',
         description=ACCESS_ADMIN_BASE,
+        request=None,
         responses={
             200: UserSerializer,
             400: VALIDATION_ERROR,
@@ -515,7 +572,11 @@ class UsersViewSet(
         user = self.get_object()
         if not user.vacation:
             raise_validation_error(message=MSG_A_0052)
-        service = VacationDelegationService(user=user)
+        service = VacationDelegationService(
+            user=user,
+            request_user=request.user,
+            auth_type=request.token_type,
+        )
         user = service.deactivate()
         return self.response_ok(UserSerializer(instance=user).data)
 
@@ -588,7 +649,7 @@ class UsersViewSet(
         description=ACCESS_ADMIN_BASE,
         deprecated=True,
         responses={
-            200: EMPTY,
+            204: EMPTY,
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,

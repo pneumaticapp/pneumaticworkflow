@@ -1,5 +1,5 @@
-import { ITaskCommentItem } from '../types/workflow';
-import { ITemplateClient, ITemplateListItem } from '../types/template';
+import type { ITaskCommentItem } from '../types/workflow';
+import type { ITemplateClient, ITemplateListItem } from '../types/template';
 import { getEmptyKickoff } from '../utils/template';
 
 export const templatesList: ITemplateListItem[] = [
@@ -78,6 +78,7 @@ const DEFAULT_TEMPLATE: ITemplateClient = {
   finalizable: true,
   completionNotification: false,
   reminderNotification: false,
+  starterCanDelete: false,
   isActive: true,
   owners: [],
   tasks: [],

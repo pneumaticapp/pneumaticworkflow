@@ -1,18 +1,18 @@
-import * as React from 'react';
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useIntl } from 'react-intl';
 import ReCAPTCHA from 'react-google-recaptcha';
-import produce from 'immer';
+import { produce } from 'immer';
 import classnames from 'classnames';
 import { useDispatch } from 'react-redux';
 
 import { NotificationManager } from '../../../UI/Notifications';
-import { IExtraField } from '../../../../types/template';
+import type { IExtraField } from '../../../../types/template';
 import { Button } from '../../../UI/Buttons/Button';
 import { getEditedFields } from '../../../TemplateEdit/ExtraFields/utils/getEditedFields';
 import { EInputNameBackgroundColor } from '../../../../types/workflow';
 import { getPublicForm } from '../../../../api/getPublicForm';
-import { EPublicFormState, IPublicForm } from '../types';
+import type { IPublicForm } from '../types';
+import { EPublicFormState } from '../types';
 import { logger } from '../../../../utils/logger';
 import { getErrorMessage } from '../../../../utils/getErrorMessage';
 import { MergedOutputList } from '../../../MergedOutputList';
@@ -25,14 +25,14 @@ import { Header } from '../../../UI/Typeography/Header';
 import { getPublicFormConfig } from '../../../../utils/getConfig';
 import { RichText } from '../../../RichText';
 import { usersFetchStarted } from '../../../../redux/accounts/slice';
-import { TPublicFormType } from '../../../../types/publicForms';
+import type { TPublicFormType } from '../../../../types/publicForms';
 import { Copyright } from '../Copyright';
 import { FormSkeleton } from '../FormSkeleton';
 import { useShouldHideIntercom } from '../../../../hooks/useShouldHideIntercom';
 import { prependHttp } from '../../../../utils/prependHttp';
 
 import submitedImage from '../images/SubmitedImage.svg';
-import * as ErrorImage from '../images/ErrorImage.svg';
+import ErrorImage from '../images/ErrorImage.svg';
 
 import '../../../../assets/fonts/simple-line-icons/css/simple-line-icons.css';
 import '../../../../assets/fonts/iconsmind-s/css/iconsminds.css';

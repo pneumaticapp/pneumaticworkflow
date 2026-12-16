@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IntlProvider } from 'react-intl';
@@ -15,7 +15,7 @@ jest.mock('../../../../UI', () => {
   };
 });
 
-jest.mock('react-outside-click-handler', () => ({
+jest.mock('../../../../UI/OutsideClickHandler', () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));

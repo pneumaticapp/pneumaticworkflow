@@ -33,17 +33,28 @@ services:
     restart: always
 
   redis:
-    # Newest version not working on old linux kernels
-    image: redis:6.2.6
+    image: redis:8.10.2-trixie
     container_name: pneumatic-redis
+    mem_limit: 256m
+    memswap_limit: 256m # swap disabled
     command: >
-      redis-server
       --loglevel warning
       --databases 16
       --dbfilename dump.rdb
       --dir /data
       --requirepass ${REDIS_PASSWORD:-redis_password}
-      --save 20 1 300 100 60 10000
+      --save "3600 1 300 100 60 10000"
+      --stop-writes-on-bgsave-error yes
+      --maxmemory 128mb
+      --maxmemory-policy volatile-lru
+      --maxmemory-samples 10
+      --maxmemory-clients 10%
+      --lazyfree-lazy-eviction yes
+      --lazyfree-lazy-expire yes
+      --lazyfree-lazy-server-del yes
+      --activedefrag yes
+      --timeout 300
+      --tcp-keepalive 300
     volumes:
       - ../redis/data:/data
     expose:
@@ -437,8 +448,8 @@ services:
       POSTGRES_USER: ${FILE_POSTGRES_USER:-pneumatic}
       POSTGRES_PASSWORD: ${FILE_POSTGRES_PASSWORD:-pneumatic}
       POSTGRES_DB: ${FILE_POSTGRES_DB:-pneumatic}
-      POSTGRES_HOST: ${FILE_POSTGRES_HOST:-postgres}
-      POSTGRES_PORT: ${FILE_POSTGRES_PORT:-5432}
+      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       STORAGE_TYPE: ${FILE_STORAGE_TYPE:-local}
       SEAWEEDFS_S3_ENDPOINT: ${FILE_SEAWEEDFS_S3_ENDPOINT:-http://seaweedfs-filer:8333}
       SEAWEEDFS_S3_ACCESS_KEY: ${FILE_SEAWEEDFS_S3_ACCESS_KEY:-any-secret-key-will-work}

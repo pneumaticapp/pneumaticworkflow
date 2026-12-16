@@ -73,6 +73,7 @@ def test_retrieve__workflow_data__ok(api_client):
     assert response.data['is_legacy_template'] is False
     assert response.data['legacy_template_name'] is None
     assert response.data['ancestor_task_id'] is None
+    assert response.data['starter_can_delete'] is False
 
     task_data = response.data['tasks'][0]
     assert task_data['id'] == task.id

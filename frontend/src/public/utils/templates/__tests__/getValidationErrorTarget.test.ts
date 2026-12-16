@@ -12,12 +12,10 @@ import {
 } from '../../../__stubs__/fieldsets.factory';
 import { makeKickoffClient, makeTemplateTaskClient } from '../../../__stubs__/templates.factory';
 import { ETaskFormParts } from '../../../components/TemplateEdit/types';
-import {
-  EConditionAction,
-  EConditionLogicOperations,
-  ICondition,
-} from '../../../components/TemplateEdit/TaskForm/Conditions/types';
-import { EExtraFieldType, ETaskPerformerType, ITemplateClient } from '../../../types/template';
+import type { ICondition } from '../../../types/templateTaskConditions';
+import { EConditionAction, EConditionLogicOperations } from '../../../types/templateTaskConditions';
+import type { ITemplateClient } from '../../../types/template';
+import { EExtraFieldType, ETaskPerformerType } from '../../../types/template';
 
 const makeCondition = (apiName: string, action: EConditionAction, predicateApiName: string): ICondition => ({
   apiName,

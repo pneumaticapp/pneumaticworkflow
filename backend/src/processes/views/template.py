@@ -26,7 +26,17 @@ from src.generics.mixins.views import (
     CustomViewSetMixin,
 )
 from src.generics.permissions import UserIsAuthenticated
-from src.openapi import (
+from src.logs.events import AuditEventService
+from src.openapi.helpers import unpaginated_schema
+from src.openapi.template_serializers import (
+    OwnedTemplateListSerializer,
+    TemplatePreviewSerializer,
+    template_contract,
+)
+from src.openapi.template_services_serializers import (
+    TemplateIntegrationsResponseSerializer,
+)
+from src.openapi.permission_docs import (
     ACCESS_ACCOUNT_OWNER,
     ACCESS_ADMIN,
     ACCESS_AUTH,
@@ -34,10 +44,18 @@ from src.openapi import (
     ACCESS_TEMPLATE_AI,
     ACCESS_TEMPLATE_FIELDS,
     ACCESS_TEMPLATE_OWNER,
+)
+from src.openapi.responses import (
     EMPTY,
+    FIELD_VALUE_ERROR,
     FORBIDDEN,
-    LIMIT_OFFSET_LEGACY_NOTE,
     NOT_FOUND,
+    TOO_MANY_REQUESTS,
+    UNAUTHORIZED,
+    VALIDATION_ERROR,
+)
+from src.openapi.helpers import LIMIT_OFFSET_LEGACY_NOTE, with_access_text
+from src.openapi.parameters import (
     TEMPLATE_EXPORT_PARAMS,
     TEMPLATE_INTEGRATIONS_PARAMS,
     TEMPLATE_STEPS_PARAMS,
@@ -45,14 +63,11 @@ from src.openapi import (
     TEMPLATE_TITLES_BY_OWNERS_PARAMS,
     TEMPLATE_TITLES_BY_TASKS_PARAMS,
     TEMPLATE_TITLES_BY_WORKFLOWS_PARAMS,
-    TOO_MANY_REQUESTS,
-    UNAUTHORIZED,
-    VALIDATION_ERROR,
-    with_access_text,
 )
 from src.openapi.examples import (
-    TEMPLATE_CREATE_EXAMPLE,
-    WORKFLOW_RUN_EXAMPLE,
+    TEMPLATE_CREATE_EXAMPLES,
+    TEMPLATE_AI_EXAMPLES,
+    TEMPLATE_RUN_EXAMPLES,
 )
 from src.processes.filters import (
     FieldSetFilter,
@@ -78,7 +93,6 @@ from src.processes.queries import (
 )
 from src.processes.serializers.templates.integrations import (
     TemplateIntegrationsFilterSerializer,
-    TemplateIntegrationsSerializer,
 )
 from src.processes.serializers.templates.preset import (
     TemplatePresetSerializer,
@@ -91,7 +105,6 @@ from src.processes.serializers.templates.template_fields import (
     TemplateOnlyFieldsSerializer,
 )
 from src.processes.serializers.templates.template import (
-    TemplateAiResponseSerializer,
     TemplateAiSerializer,
     TemplateByNameSerializer,
     TemplateByStepsSerializer,
@@ -368,7 +381,7 @@ class TemplateViewSet(
         summary='Get template',
         description=ACCESS_TEMPLATE_OWNER,
         responses={
-            200: TemplateSerializer,
+            200: template_contract(),
             401: UNAUTHORIZED,
             403: FORBIDDEN,
             404: NOT_FOUND,
@@ -393,10 +406,10 @@ class TemplateViewSet(
         tags=['Templates'],
         summary='Create template',
         description=ACCESS_ADMIN,
-        request=TemplateSerializer,
-        examples=[TEMPLATE_CREATE_EXAMPLE],
+        request=template_contract(),
+        examples=TEMPLATE_CREATE_EXAMPLES,
         responses={
-            200: TemplateSerializer,
+            200: template_contract(),
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -433,16 +446,21 @@ class TemplateViewSet(
                 template=template,
                 user_agent=get_user_agent(request),
             )
+        AuditEventService.template_created(
+            user=request.user,
+            auth_type=request.token_type,
+            template=template,
+        )
         return self.response_ok(serializer.get_response_data())
 
     @extend_schema(
         tags=['Templates'],
         summary='Update template',
         description=ACCESS_TEMPLATE_OWNER,
-        request=TemplateSerializer,
-        examples=[TEMPLATE_CREATE_EXAMPLE],
+        request=template_contract(),
+        examples=TEMPLATE_CREATE_EXAMPLES,
         responses={
-            200: TemplateSerializer,
+            200: template_contract(),
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -494,6 +512,11 @@ class TemplateViewSet(
                 auth_type=request.token_type,
                 **serializer.get_analysis_counters(),
             )
+        AuditEventService.template_updated(
+            user=request.user,
+            auth_type=request.token_type,
+            template=template,
+        )
         response_serializer = self.get_serializer(instance=template)
         return self.response_ok(response_serializer.get_response_data())
 
@@ -501,8 +524,9 @@ class TemplateViewSet(
         tags=['Templates'],
         summary='Clone template',
         description=ACCESS_TEMPLATE_OWNER,
+        request=None,
         responses={
-            200: TemplateSerializer,
+            200: template_contract(),
             401: UNAUTHORIZED,
             403: FORBIDDEN,
             404: NOT_FOUND,
@@ -517,6 +541,12 @@ class TemplateViewSet(
         serializer = self.get_serializer(data=template_data_clone)
         with transaction.atomic():
             serializer.save_as_draft()
+        AuditEventService.template_cloned(
+            user=request.user,
+            auth_type=request.token_type,
+            template=serializer.instance,
+            name=template_data_clone['name'],
+        )
         return self.response_ok(serializer.get_response_data())
 
     @extend_schema(
@@ -565,7 +595,6 @@ class TemplateViewSet(
             ),
         ],
         responses={
-            # Item serializer; spectacular wraps with pagination.
             200: TemplateListSerializer,
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
@@ -614,9 +643,10 @@ class TemplateViewSet(
             ACCESS_AUTH,
         ),
         parameters=TEMPLATE_TITLES_BY_OWNERS_PARAMS,
+        filters=False,
         responses={
             # Item serializer; spectacular wraps with pagination.
-            200: TemplateListSerializer,
+            200: OwnedTemplateListSerializer(many=True),
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -655,12 +685,25 @@ class TemplateViewSet(
     @extend_schema(
         tags=['Templates'],
         summary='Run workflow from template',
-        description=ACCESS_TEMPLATE_ACCESS,
+        description=with_access_text(
+            'Starts a workflow from the template. Build `kickoff` '
+            'keyed by field `api_name`. Read kickoff metadata from '
+            '`GET /templates?is_active=true&search=<template name>` '
+            '(matching item `kickoff.fields[]`: `api_name`, `type`, '
+            '`is_required`, `selections` as value strings, `dataset`). '
+            'Template owners can also use GET /templates/{id}, where '
+            '`selections` is a list of objects with a `value` key. '
+            'Upload files first and use the returned `public_url` in '
+            'Markdown links. On HTTP 400, read `details.api_name`. '
+            'Request examples below show value formats for kickoff '
+            'field types.',
+            ACCESS_TEMPLATE_ACCESS,
+        ),
         request=WorkflowCreateSerializer,
-        examples=[WORKFLOW_RUN_EXAMPLE],
+        examples=TEMPLATE_RUN_EXAMPLES,
         responses={
             200: WorkflowDetailsSerializer,
-            400: VALIDATION_ERROR,
+            400: FIELD_VALUE_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
             404: NOT_FOUND,
@@ -732,8 +775,14 @@ class TemplateViewSet(
             auth_type=request.token_type,
             is_superuser=request.is_superuser,
         )
+        AuditEventService.template_deleted(
+            user=request.user,
+            auth_type=request.token_type,
+            template=template,
+        )
         return self.response_ok()
 
+    @unpaginated_schema
     @extend_schema(
         tags=['Templates'],
         summary='Template titles by workflows',
@@ -758,6 +807,7 @@ class TemplateViewSet(
         response_slz = self.get_serializer(data, many=True)
         return self.response_ok(response_slz.data)
 
+    @unpaginated_schema
     @extend_schema(
         tags=['Templates'],
         summary='Template titles by events',
@@ -782,6 +832,7 @@ class TemplateViewSet(
         response_slz = self.get_serializer(data, many=True)
         return self.response_ok(response_slz.data)
 
+    @unpaginated_schema
     @extend_schema(
         tags=['Templates'],
         summary='Template titles by tasks',
@@ -806,6 +857,7 @@ class TemplateViewSet(
         response_slz = self.get_serializer(data, many=True)
         return self.response_ok(response_slz.data)
 
+    @unpaginated_schema
     @extend_schema(
         tags=['Templates'],
         summary='Template steps',
@@ -815,6 +867,7 @@ class TemplateViewSet(
             200: TemplateStepNameSerializer(many=True),
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
+            403: FORBIDDEN,
             404: NOT_FOUND,
         },
     )
@@ -866,7 +919,7 @@ class TemplateViewSet(
         summary='Template integrations',
         description=ACCESS_ADMIN,
         responses={
-            200: TemplateIntegrationsSerializer,
+            200: TemplateIntegrationsResponseSerializer,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
             404: NOT_FOUND,
@@ -888,10 +941,14 @@ class TemplateViewSet(
     @extend_schema(
         tags=['Templates'],
         summary='Generate template with AI',
-        description=ACCESS_TEMPLATE_AI,
+        description=ACCESS_TEMPLATE_AI + (
+            '\n\nReturns an unsaved template preview without persistent IDs, '
+            'dates or public URLs. Save it with POST /templates.'
+        ),
         request=TemplateAiSerializer,
+        examples=TEMPLATE_AI_EXAMPLES,
         responses={
-            200: TemplateAiResponseSerializer,
+            200: TemplatePreviewSerializer,
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -922,7 +979,7 @@ class TemplateViewSet(
         description=ACCESS_ADMIN,
         request=TemplateByStepsSerializer,
         responses={
-            200: TemplateSerializer,
+            200: template_contract(),
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -953,7 +1010,7 @@ class TemplateViewSet(
         description=ACCESS_ADMIN,
         request=TemplateByNameSerializer,
         responses={
-            200: TemplateSerializer,
+            200: template_contract(),
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -998,6 +1055,7 @@ class TemplateViewSet(
         tags=['Templates'],
         summary='Discard template draft changes',
         description=ACCESS_TEMPLATE_OWNER,
+        request=None,
         responses={
             204: EMPTY,
             401: UNAUTHORIZED,
@@ -1008,11 +1066,18 @@ class TemplateViewSet(
     @action(methods=['POST'], detail=True, url_path='discard-changes')
     def discard_changes(self, request, pk, *args, **kwargs):
         template = self.get_object()
-        if template.tasks.all().count() != 0:
+        template_deleted = template.tasks.all().count() == 0
+        if not template_deleted:
             slz = self.get_serializer(instance=template)
             slz.discard_changes()
-            return self.response_ok()
-        template.delete()
+        else:
+            template.delete()
+        AuditEventService.template_discarded_changes(
+            user=request.user,
+            auth_type=request.token_type,
+            template=template,
+            template_deleted=template_deleted,
+        )
         return self.response_ok()
 
     @extend_schema(
@@ -1023,9 +1088,10 @@ class TemplateViewSet(
             ACCESS_ACCOUNT_OWNER,
         ),
         parameters=TEMPLATE_EXPORT_PARAMS,
+        filters=False,
         responses={
             # Item serializer; spectacular wraps with pagination.
-            200: TemplateSerializer,
+            200: template_contract(many=True),
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -1044,8 +1110,17 @@ class TemplateViewSet(
             account_id=user.account_id,
             **filter_slz.validated_data,
         )
+        # One record per export, not one per page: the client walks
+        # the pages with offset, and only the first one is the action.
+        if not filter_slz.validated_data.get('offset'):
+            AuditEventService.templates_export(
+                user=user,
+                auth_type=request.token_type,
+                filters=filter_slz.validated_data,
+            )
         return self.paginated_response(queryset)
 
+    @unpaginated_schema
     @extend_schema(
         tags=['Templates'],
         summary='List template presets',
@@ -1122,13 +1197,14 @@ class TemplateIntegrationsViewSet(
             self.request.user.account_id,
         ).exclude_onboarding()
 
+    @unpaginated_schema
     @extend_schema(
         tags=['Templates'],
         summary='List template integrations',
         description=ACCESS_ADMIN,
         parameters=TEMPLATE_INTEGRATIONS_PARAMS,
         responses={
-            200: TemplateIntegrationsSerializer(many=True),
+            200: TemplateIntegrationsResponseSerializer(many=True),
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,

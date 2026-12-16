@@ -13,14 +13,14 @@ from src.generics.mixins.views import (
 from src.generics.permissions import (
     UserIsAuthenticated,
 )
-from src.openapi import (
-    ACCESS_ADMIN_BASE,
+from src.openapi.permission_docs import ACCESS_ADMIN_BASE
+from src.openapi.responses import (
     EMPTY,
     FORBIDDEN,
     UNAUTHORIZED,
     VALIDATION_ERROR,
 )
-from src.openapi.examples import WEBHOOK_SUBSCRIBE_EXAMPLE
+from src.openapi.examples import WEBHOOK_SUBSCRIBE_EXAMPLES
 from src.webhooks.serializers import (
     WebHookSubscribeSerializer,
 )
@@ -46,9 +46,9 @@ class WebHookViewSet(
         summary='Subscribe to all webhook events',
         description=ACCESS_ADMIN_BASE,
         request=WebHookSubscribeSerializer,
-        examples=[WEBHOOK_SUBSCRIBE_EXAMPLE],
+        examples=WEBHOOK_SUBSCRIBE_EXAMPLES,
         responses={
-            200: EMPTY,
+            204: EMPTY,
             400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
@@ -61,6 +61,7 @@ class WebHookViewSet(
         service = WebhookService(
             user=request.user,
             is_superuser=request.is_superuser,
+            auth_type=request.token_type,
         )
         service.subscribe(**slz.validated_data)
         return self.response_ok()
@@ -69,8 +70,9 @@ class WebHookViewSet(
         tags=['Webhooks'],
         summary='Unsubscribe from all webhook events',
         description=ACCESS_ADMIN_BASE,
+        request=None,
         responses={
-            200: EMPTY,
+            204: EMPTY,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
         },
@@ -80,6 +82,7 @@ class WebHookViewSet(
         service = WebhookService(
             user=request.user,
             is_superuser=request.is_superuser,
+            auth_type=request.token_type,
         )
         service.unsubscribe()
         return self.response_ok()

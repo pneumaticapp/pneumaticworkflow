@@ -1,12 +1,10 @@
-import { RootStateOrAny } from 'react-redux';
 import { combineReducers } from 'redux';
+import type { AnyAction } from 'redux';
 
-import { IApplicationState } from '../types/redux';
 import { general } from './general';
 import { authUser } from './auth';
 import { dashboard } from './dashboard';
 import { genericTemplates } from './genericTemplates';
-import { initialState } from './store';
 import { menu } from './menu';
 import { notifications } from './notifications';
 import { profile } from './profile';
@@ -20,8 +18,9 @@ import { integrations } from './integrations';
 import { runWorkflowModal } from './runWorkflowModal';
 import { webhooks } from './webhooks';
 import { tenants } from './tenants';
-import { EAuthActions } from './actions';
+import { EAuthActions } from './auth/actions';
 import groups from './groups/slice';
+import ai from './ai/slice';
 
 import pages from './pages/slice';
 import team from './team/slice';
@@ -32,6 +31,7 @@ import datasets from './datasets/slice';
 import fieldsets from './fieldsets/slice';
 import permissions from './permissions/slice';
 import templateValidation from './templateValidation/slice';
+import templateGraphView from './templateGraphView/slice';
 
 export const reducers = combineReducers({
   general,
@@ -46,6 +46,7 @@ export const reducers = combineReducers({
   settings,
   team,
   groups,
+  ai,
   task,
   tasks,
   highlights,
@@ -60,12 +61,13 @@ export const reducers = combineReducers({
   datasets,
   fieldsets,
   permissions,
+  templateGraphView,
   pages,
 });
 
-export const rootReducer: RootStateOrAny = (state: IApplicationState = initialState, action: any) => {
+export const rootReducer = (state: ReturnType<typeof reducers> | undefined, action: AnyAction) => {
   if (action.type === EAuthActions.LogoutUserSuccess) {
-    return reducers(initialState, action);
+    return reducers(undefined, action);
   }
 
   return reducers(state, action);

@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { render, screen } from '@testing-library/react';
 
 import { NotificationsList, INotificationsListProps } from '../NotificationsList';
@@ -13,7 +13,7 @@ jest.mock('react-dom', () => {
   };
 });
 
-jest.mock('react-outside-click-handler', () => {
+jest.mock('../../UI/OutsideClickHandler', () => {
   return {
     __esModule: true,
     default: ({ children }: { children: React.ReactNode }) => children,

@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { render, act } from '@testing-library/react';
 import { IntlProvider } from 'react-intl';
 import { enMessages } from '../../../../lang/locales/en_US';
@@ -32,7 +32,7 @@ jest.mock('reactstrap', () => ({
   ModalBody: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children),
 }));
 
-jest.mock('react-outside-click-handler', () => ({
+jest.mock('../../../UI/OutsideClickHandler', () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children),
 }));

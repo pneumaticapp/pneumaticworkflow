@@ -1,7 +1,7 @@
-import * as React from 'react';
+import React from 'react';
 import { useIntl } from 'react-intl';
 
-import { IInfoWarningProps } from './warnings';
+import type { IInfoWarningProps } from './warnings';
 
 import { Header, Modal, Button } from '../../UI';
 
@@ -25,10 +25,10 @@ export function InfoWarningsModal({ isOpen, warnings, onClose }: IInfoWarningsMo
       <hr className={styles['line']} />
 
       {warnings.map((Warning) => (
-        <>
+        <React.Fragment key={Warning.name}>
           <Warning onClickActionButton={onClose} />
           <hr className={styles['line']} />
-        </>
+        </React.Fragment>
       ))}
 
       <Button

@@ -1,5 +1,4 @@
-import * as React from 'react';
-import { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useIntl } from 'react-intl';
 import { useDispatch, useSelector } from 'react-redux';
 
@@ -28,8 +27,19 @@ import { getSortedAndFilteredDatasetItems } from '../../../utils/dataset';
 
 import { getCurrentDataset, isCurrentDatasetLoading } from '../../../redux/selectors/datasets';
 
-import { TDatasetDetailsProps } from './types';
+import type { TDatasetDetailsProps } from './types';
 import styles from './DatasetDetails.css';
+
+const getSavedSorting = (datasetId: string): EDatasetsSorting => {
+  try {
+    const savedSorting = localStorage.getItem(`dataset_sorting_${datasetId}`);
+    const validSorting = Object.values(EDatasetsSorting).find((sortingType) => sortingType === savedSorting);
+
+    return validSorting || EDatasetsSorting.DateDesc;
+  } catch {
+    return EDatasetsSorting.DateDesc;
+  }
+};
 
 const DatasetDetails = ({
   match: {
@@ -44,7 +54,20 @@ const DatasetDetails = ({
   const [isAddingRow, setIsAddingRow] = useState(false);
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
   const [searchText, setSearchText] = useState('');
-  const [sorting, setSorting] = useState<EDatasetsSorting>(EDatasetsSorting.DateDesc);
+  const [sorting, setSorting] = useState<EDatasetsSorting>(() => getSavedSorting(matchParamId));
+
+  useEffect(() => {
+    setSorting(getSavedSorting(matchParamId));
+  }, [matchParamId]);
+
+  const handleSortingChange = (newSorting: EDatasetsSorting) => {
+    setSorting(newSorting);
+    try {
+      localStorage.setItem(`dataset_sorting_${matchParamId}`, newSorting);
+    } catch {
+      // Ignore storage write errors (e.g. quota or disabled storage)
+    }
+  };
 
   const sortedItems = useMemo(() => {
     return getSortedAndFilteredDatasetItems(dataset?.items || [], searchText, sorting);
@@ -166,7 +189,7 @@ const DatasetDetails = ({
         searchText={searchText}
         sorting={sorting}
         onSearchChange={setSearchText}
-        onSortingChange={setSorting}
+        onSortingChange={handleSortingChange}
         onSaveNewRow={handleSaveNewRow}
         onCancelNewRow={handleCancelNewRow}
         onStartEdit={handleStartEdit}

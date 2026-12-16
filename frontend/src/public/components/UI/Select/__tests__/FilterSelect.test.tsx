@@ -1,7 +1,7 @@
 /* eslint-disable */
 /// <reference types="jest" />
 
-import * as React from 'react';
+import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 type TTestOption = {
@@ -56,7 +56,7 @@ jest.mock('react-perfect-scrollbar', () => {
   return Scrollbar;
 });
 
-jest.mock('react-outside-click-handler', () => {
+jest.mock('../../OutsideClickHandler', () => {
   const OutsideClick = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
   return {
     __esModule: true,

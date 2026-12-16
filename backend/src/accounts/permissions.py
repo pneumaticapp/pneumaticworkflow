@@ -7,6 +7,7 @@ from src.accounts.messages import (
     MSG_A_0036,
     MSG_A_0037,
     MSG_A_0041,
+    MSG_A_0058,
 )
 from src.generics.permissions import BaseAuthPermission
 
@@ -63,6 +64,8 @@ class UsersOverlimitedPermission(BasePermission):
 
 
 class UserIsAdminOrAccountOwner(BasePermission):
+
+    message = MSG_A_0058
 
     def has_permission(self, request, view):
         return request.user.is_admin or request.user.is_account_owner

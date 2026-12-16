@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM node:22.22.3-alpine
 
 LABEL org.opencontainers.image.title="Pneumatic web client" \
       org.opencontainers.image.source="https://github.com/pneumaticapp/pneumaticworkflow/frontend" \
@@ -8,22 +8,18 @@ LABEL org.opencontainers.image.title="Pneumatic web client" \
       org.opencontainers.image.documentation="https://github.com/pneumaticapp/pneumaticworkflow/wiki" \
       org.opencontainers.image.licenses="Apache-2.0"
 
-# Installation pm2
-# pm2 image does not build in amd64/linux (debian) https://hub.docker.com/r/keymetrics/pm2/
-# Install pm2 manually following instruction: https://pm2.io/docs/runtime/guide/installation/
-RUN apt-get update
-RUN apt-get install -y sudo curl nano
-RUN npm install pm2 -g
+RUN npm install -g npm@12.2.1 pm2
 
 WORKDIR /pneumatic_frontend
 ADD package-lock.json /pneumatic_frontend/package-lock.json
 ADD package.json /pneumatic_frontend/package.json
-RUN npm ci --legacy-peer-deps --ignore-scripts
+RUN npm ci --ignore-scripts
 
 ADD . /pneumatic_frontend/
 
 # Build webpack bundle at image build time (env-independent since runtime config refactor)
-ENV NODE_OPTIONS="--max-old-space-size=3072"
+ENV NODE_ENV=production \
+    NODE_OPTIONS="--max-old-space-size=3072"
 RUN npm run build-client:prod
 
-CMD ["pm2-runtime", "start", "pm2.json"]
+CMD ["pm2-runtime", "start", "pm2.json", "--env", "production"]

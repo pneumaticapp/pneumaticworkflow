@@ -1,4 +1,4 @@
-import * as React from 'react';
+import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSelector, useDispatch } from 'react-redux';
@@ -8,7 +8,7 @@ import { cleanTemplateReferences } from '../../../utils/template';
 import { KickoffReduxContainer } from '../KickoffRedux';
 import { getSubscriptionPlan } from '../../../redux/selectors/user';
 import { getIsCatalogLoaded } from '../../../redux/selectors/fieldsets';
-import { ETemplateStatus } from '../../../types/redux';
+import { ETemplateStatus } from '../../../redux/template/types';
 
 jest.mock('../../../utils/template', () => ({
   cleanTemplateReferences: jest.fn((tpl: any) => tpl),
@@ -72,6 +72,9 @@ jest.mock('../KickoffRedux', () => ({
 }));
 jest.mock('../TemplateSettings', () => ({
   TemplateSettings: jest.fn(() => null),
+}));
+jest.mock('../TemplateLeavingGuard', () => ({
+  TemplateLeavingGuard: jest.fn(() => null),
 }));
 jest.mock('../TemplateEditVariablesSync', () => ({
   TemplateEditVariablesSync: jest.fn(() => null),

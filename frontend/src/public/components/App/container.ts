@@ -1,10 +1,10 @@
 import { connect } from 'react-redux';
 import { withRouter } from 'react-router-dom';
 import { compose } from 'redux';
-import { hot } from 'react-hot-loader/root';
 
-import { App, IAppProps } from './App';
-import { IApplicationState } from '../../types/redux';
+import type { IAppProps } from './App';
+import { App } from './App';
+import type { RootState } from '../../redux/store';
 import { logoutUser } from '../../redux/actions';
 
 type TAppStoreProps = Pick<
@@ -22,7 +22,7 @@ const mapStateToProps = ({
   settings: { locale },
   authUser,
   menu: { containerClassnames },
-}: IApplicationState): TAppStoreProps => {
+}: RootState): TAppStoreProps => {
   return {
     locale,
     user: authUser,
@@ -37,9 +37,7 @@ const mapDispatchToProps: TAppDispatchProps = {
   logoutUser,
 };
 
-export const AppContainer: any = hot(
-  compose(
-    withRouter, // crucial for correct router work
-    connect<TAppStoreProps, TAppDispatchProps>(mapStateToProps, mapDispatchToProps),
-  )(App),
-);
+export const AppContainer = compose(
+  withRouter, // crucial for correct router work
+  connect<TAppStoreProps, TAppDispatchProps>(mapStateToProps, mapDispatchToProps),
+)(App);

@@ -36,6 +36,7 @@ from src.generics.mixins.views import (
 from src.generics.permissions import (
     UserIsAuthenticated,
 )
+from src.logs.events import AuditEventService
 from src.payment.stripe.exceptions import StripeServiceException
 from src.payment.stripe.service import StripeService
 from src.payment.tasks import (
@@ -44,12 +45,17 @@ from src.payment.tasks import (
 from src.processes.services.system_workflows import (
     SystemWorkflowService,
 )
-from src.openapi import (
+from src.openapi.responses import FIELD_VALIDATION_ERROR
+from src.openapi.permission_docs import (
     ACCESS_TENANT_ACCESS,
     ACCESS_TENANT_READ,
     ACCESS_TENANT_WRITE,
+)
+from src.openapi.serializers import (
     AuthTokenResponseSerializer,
     CountResponseSerializer,
+)
+from src.openapi.responses import (
     EMPTY,
     FORBIDDEN,
     NOT_FOUND,
@@ -68,6 +74,7 @@ UserModel = get_user_model()
         description=ACCESS_TENANT_READ,
         responses={
             200: TenantSerializer,
+            400: FIELD_VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
         },
@@ -78,6 +85,7 @@ UserModel = get_user_model()
         description=ACCESS_TENANT_ACCESS,
         responses={
             204: EMPTY,
+            400: VALIDATION_ERROR,
             401: UNAUTHORIZED,
             403: FORBIDDEN,
             404: NOT_FOUND,
@@ -144,6 +152,11 @@ class TenantsViewSet(
                 except StripeServiceException as ex:
                     raise_validation_error(message=ex.message)
             instance.delete()
+            AuditEventService.tenant_deleted(
+                user=self.request.user,
+                auth_type=self.request.token_type,
+                tenant=instance,
+            )
             account_service = AccountService(
                 instance=master_account,
                 user=self.request.user,
@@ -280,13 +293,18 @@ class TenantsViewSet(
                     is_superuser=request.is_superuser,
                     auth_type=request.token_type,
                 )
+                AuditEventService.tenant_created(
+                    user=request.user,
+                    auth_type=request.token_type,
+                    tenant=tenant_account,
+                )
         response_slz = self.serializer_class(instance=tenant_account)
         return self.response_ok(response_slz.data)
 
     @extend_schema(
         tags=['Tenants'],
         summary='Get tenant access token',
-        description=ACCESS_TENANT_READ,
+        description=ACCESS_TENANT_ACCESS,
         responses={
             200: AuthTokenResponseSerializer,
             401: UNAUTHORIZED,
@@ -296,20 +314,14 @@ class TenantsViewSet(
     )
     @action(methods=('GET',), detail=True)
     def token(self, request, **kwargs):
-        tenant_account = self.get_object()
-        account_owner = tenant_account.get_owner()
-        token = AuthService.get_auth_token(
-            user=account_owner,
+        token = AuthService.get_tenant_auth_token(
+            master_user=request.user,
+            tenant_account=self.get_object(),
             user_agent=request.headers.get(
                 'User-Agent',
                 request.META.get('HTTP_USER_AGENT'),
             ),
             user_ip=request.META.get('HTTP_X_REAL_IP'),
-            superuser_mode=True,
-        )
-        AnalyticService.tenants_accessed(
-            master_user=request.user,
-            tenant_account=tenant_account,
             is_superuser=request.is_superuser,
             auth_type=request.token_type,
         )
