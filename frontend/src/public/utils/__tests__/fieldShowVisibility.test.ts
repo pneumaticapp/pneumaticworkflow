@@ -645,12 +645,14 @@ describe('checkDependentFieldValue: number show rules', () => {
     const fractionField = makeExtraField({ type: EExtraFieldType.Number, value: '0.5' });
     const zeroNumberField = makeExtraField({ type: EExtraFieldType.Number, value: 0 });
     const emptyField = makeExtraField({ type: EExtraFieldType.Number, value: '' });
+    const blankSpacesField = makeExtraField({ type: EExtraFieldType.Number, value: '   ' });
     const minusOnlyField = makeExtraField({ type: EExtraFieldType.Number, value: '-' });
 
     expect(checkDependentFieldValue(trailingZeroField, EFieldRuleOperator.Equal, '10')).toBe(true);
     expect(checkDependentFieldValue(fractionField, EFieldRuleOperator.Equal, '.5')).toBe(true);
     expect(checkDependentFieldValue(zeroNumberField, EFieldRuleOperator.Equal, '0')).toBe(true);
     expect(checkDependentFieldValue(emptyField, EFieldRuleOperator.Equal, '0')).toBe(false);
+    expect(checkDependentFieldValue(blankSpacesField, EFieldRuleOperator.Equal, '0')).toBe(false);
     expect(checkDependentFieldValue(minusOnlyField, EFieldRuleOperator.Equal, '0')).toBe(false);
   });
 
@@ -663,6 +665,7 @@ describe('checkDependentFieldValue: number show rules', () => {
     expect(checkDependentFieldValue(trailingZeroField, EFieldRuleOperator.NotEqual, '10')).toBe(false);
     expect(checkDependentFieldValue(differentField, EFieldRuleOperator.NotEqual, '10')).toBe(true);
     expect(checkDependentFieldValue(emptyField, EFieldRuleOperator.NotEqual, '0')).toBe(true);
+    expect(checkDependentFieldValue(emptyField, EFieldRuleOperator.NotEqual, '')).toBe(false);
     expect(checkDependentFieldValue(minusOnlyField, EFieldRuleOperator.NotEqual, '10')).toBe(true);
   });
 

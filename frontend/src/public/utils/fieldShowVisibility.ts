@@ -24,7 +24,7 @@ const getDayTimestamp = (rawValue: TExtraFieldValue | undefined, timezone?: stri
 };
 
 const parseFieldNumber = (rawValue: TExtraFieldValue | undefined): number | null => {
-  if (rawValue == null || rawValue === '' || Array.isArray(rawValue)) {
+  if (rawValue == null || Array.isArray(rawValue) || String(rawValue).trim() === '') {
     return null;
   }
 
@@ -44,7 +44,7 @@ const compareNumericValues = (
 
     case EFieldRuleOperator.Equal:
     case EFieldRuleOperator.NotEqual: {
-      const isEqual = fieldValue !== null && fieldValue === expectedValue;
+      const isEqual = fieldValue === expectedValue;
       return operator === EFieldRuleOperator.Equal ? isEqual : !isEqual;
     }
 
