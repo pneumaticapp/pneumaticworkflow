@@ -6546,6 +6546,12 @@ def test_start_workflow__external__guest_workflow_starter(mocker):
 
 def test_update_tasks_status__task_pending__call_action_method(mocker):
 
+    """ Task 2 is pending and its conditions give an action:
+        the action is resolved with by_condition=False
+        (the condition result is not reported on the update)
+        and the resolved action is run with its kwargs,
+        the workflow is not completed """
+
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
@@ -6553,31 +6559,28 @@ def test_update_tasks_status__task_pending__call_action_method(mocker):
     workflow.tasks.filter(
         number__in=(1, 3),
     ).update(status=TaskStatus.COMPLETED)
-    pending_task = workflow.tasks.get(number=2)
-    action_mock = mocker.Mock()
-    execute_mock = mocker.patch(
+    task_2 = workflow.tasks.get(number=2)
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
-        return_value=(action_mock, False),
+        return_value=(action_method, True),
     )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service.update_tasks_status()
-
-    # assert
-    execute_mock.assert_called_once_with(pending_task)
-    action_mock.assert_called_once_with(task=pending_task)
-
-
-def test_update_tasks_status__task_pending_no_action__skip(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    workflow.tasks.update(status=TaskStatus.COMPLETED)
-    complete_mock = mocker.patch(
+    start_task_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+        return_value=(start_task_mock, {'by_condition': False}),
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '._complete_workflow',
     )
@@ -6587,10 +6590,137 @@ def test_update_tasks_status__task_pending_no_action__skip(mocker):
     service.update_tasks_status()
 
     # assert
-    complete_mock.assert_called_once_with()
+    execute_conditions_mock.assert_called_once_with(task_2)
+    resolve_start_action_mock.assert_called_once_with(
+        task=task_2,
+        action_method=action_method,
+        by_condition=False,
+    )
+    start_task_mock.assert_called_once_with(task=task_2, by_condition=False)
+    resume_task_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_not_called()
+
+
+def test_update_tasks_status__pending_resolved_to_skip__call_skip(mocker):
+
+    """ Task 2 is pending, its start action is resolved
+        to skip task (e.g. no performers): the skip action is run
+        with the kwargs from the resolving """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.filter(
+        number__in=(1, 3),
+    ).update(status=TaskStatus.COMPLETED)
+    task_2 = workflow.tasks.get(number=2)
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(action_method, True),
+    )
+    skip_task_mock = mocker.Mock(__name__=ConditionAction.SKIP_TASK)
+    skip_kwargs = {
+        'by_condition': False,
+        'performers': False,
+        'task_prepared': True,
+    }
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+        return_value=(skip_task_mock, skip_kwargs),
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.update_tasks_status()
+
+    # assert
+    execute_conditions_mock.assert_called_once_with(task_2)
+    resolve_start_action_mock.assert_called_once_with(
+        task=task_2,
+        action_method=action_method,
+        by_condition=False,
+    )
+    skip_task_mock.assert_called_once_with(
+        task=task_2,
+        by_condition=False,
+        performers=False,
+        task_prepared=True,
+    )
+    resume_task_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_not_called()
+
+
+def test_update_tasks_status__task_pending_no_action__not_call(mocker):
+
+    """ Task 2 is pending and its conditions give no action:
+        nothing is resolved or run, the workflow is not completed
+        because the pending task remains """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.filter(
+        number__in=(1, 3),
+    ).update(status=TaskStatus.COMPLETED)
+    task_2 = workflow.tasks.get(number=2)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(None, False),
+    )
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.update_tasks_status()
+
+    # assert
+    execute_conditions_mock.assert_called_once_with(task_2)
+    resolve_start_action_mock.assert_not_called()
+    resume_task_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_not_called()
 
 
 def test_update_tasks_status__active_start_task_expired__resume(mocker):
+
+    """ Task 1 is delayed, its delay is expired and the start
+        condition still passes: the task is resumed,
+        it is not completed because it is not active yet """
 
     # arrange
     account = create_test_account()
@@ -6601,103 +6731,32 @@ def test_update_tasks_status__active_start_task_expired__resume(mocker):
     ).update(status=TaskStatus.COMPLETED)
     task = workflow.tasks.get(number=1)
     task.status = TaskStatus.DELAYED
-    task.save()
+    task.save(update_fields=['status'])
     Delay.objects.create(
         task=task,
         workflow=workflow,
         duration=timedelta(seconds=-1),
         start_date=timezone.now(),
     )
-    start_action = mocker.Mock(__name__=ConditionAction.START_TASK)
-    execute_mock = mocker.patch(
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
-        return_value=(start_action, False),
+        return_value=(action_method, False),
     )
-    resume_mock = mocker.patch(
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+    )
+    resume_task_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.resume_task',
     )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service.update_tasks_status()
-
-    # assert
-    resume_mock.assert_called_once_with(task)
-    execute_mock.assert_called_once_with(task)
-
-
-def test_update_tasks_status__active_start_task_completable__complete(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=3)
-    (
-        workflow.tasks
-        .filter(number__in=(2, 3))
-        .update(status=TaskStatus.COMPLETED)
-    )
-    task = workflow.tasks.get(number=1)
-    task.taskperformer_set.update(
-        is_completed=True,
-        date_completed=timezone.now(),
-    )
-    start_action = mocker.Mock(__name__=ConditionAction.START_TASK)
-    execute_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(start_action, False),
-    )
-    complete_mock = mocker.patch(
+    complete_task_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.complete_task',
     )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service.update_tasks_status()
-
-    # assert
-    complete_mock.assert_called_once_with(task=task)
-    execute_mock.assert_called_once_with(task)
-
-
-def test_update_tasks_status__active_other_action__call_action_method(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    workflow.tasks.filter(
-        number__in=(2, 3),
-    ).update(status=TaskStatus.COMPLETED)
-    task = workflow.tasks.get(number=1)
-    action_mock = mocker.Mock(__name__=ConditionAction.SKIP_TASK)
-    execute_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(action_mock, True),
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service.update_tasks_status()
-
-    # assert
-    action_mock.assert_called_once_with(task=task)
-    execute_mock.assert_called_once_with(task)
-
-
-def test_update_tasks_status__no_apd_after_loop__call_complete_wf(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    workflow.tasks.update(status=TaskStatus.COMPLETED)
-    complete_mock = mocker.patch(
+    complete_workflow_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '._complete_workflow',
     )
@@ -6707,7 +6766,375 @@ def test_update_tasks_status__no_apd_after_loop__call_complete_wf(mocker):
     service.update_tasks_status()
 
     # assert
-    complete_mock.assert_called_once_with()
+    execute_conditions_mock.assert_called_once_with(task)
+    resolve_start_action_mock.assert_not_called()
+    action_method.assert_not_called()
+    resume_task_mock.assert_called_once_with(task)
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_not_called()
+
+
+def test_update_tasks_status__delayed_not_expired__not_resume(mocker):
+
+    """ Task 1 is delayed, its delay is not expired yet
+        and the start condition passes: the task stays delayed,
+        it is not resumed and not completed """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.filter(
+        number__in=(2, 3),
+    ).update(status=TaskStatus.COMPLETED)
+    task = workflow.tasks.get(number=1)
+    task.status = TaskStatus.DELAYED
+    task.save(update_fields=['status'])
+    Delay.objects.create(
+        task=task,
+        workflow=workflow,
+        duration=timedelta(hours=1),
+        start_date=timezone.now(),
+    )
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(action_method, False),
+    )
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.update_tasks_status()
+
+    # assert
+    execute_conditions_mock.assert_called_once_with(task)
+    resolve_start_action_mock.assert_not_called()
+    action_method.assert_not_called()
+    resume_task_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_not_called()
+
+
+def test_update_tasks_status__delayed_without_delay__resume(mocker):
+
+    """ Task 1 is delayed but has no active delay
+        and the start condition passes: the task is resumed """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.filter(
+        number__in=(2, 3),
+    ).update(status=TaskStatus.COMPLETED)
+    task = workflow.tasks.get(number=1)
+    task.status = TaskStatus.DELAYED
+    task.save(update_fields=['status'])
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(action_method, False),
+    )
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.update_tasks_status()
+
+    # assert
+    execute_conditions_mock.assert_called_once_with(task)
+    resolve_start_action_mock.assert_not_called()
+    action_method.assert_not_called()
+    resume_task_mock.assert_called_once_with(task)
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_not_called()
+
+
+def test_update_tasks_status__active_start_task_completable__complete(mocker):
+
+    """ Task 1 is active, all its performers have completed it
+        and the start condition still passes: the task
+        is completed """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.filter(
+        number__in=(2, 3),
+    ).update(status=TaskStatus.COMPLETED)
+    task = workflow.tasks.get(number=1)
+    task.taskperformer_set.update(
+        is_completed=True,
+        date_completed=timezone.now(),
+    )
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(action_method, False),
+    )
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.update_tasks_status()
+
+    # assert
+    execute_conditions_mock.assert_called_once_with(task)
+    resolve_start_action_mock.assert_not_called()
+    action_method.assert_not_called()
+    resume_task_mock.assert_not_called()
+    complete_task_mock.assert_called_once_with(task=task)
+    complete_workflow_mock.assert_not_called()
+
+
+def test_update_tasks_status__active_not_completable__not_complete(mocker):
+
+    """ Task 1 is active, its performer has not completed it
+        and the start condition still passes: the task stays
+        active, it is not completed """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.filter(
+        number__in=(2, 3),
+    ).update(status=TaskStatus.COMPLETED)
+    task = workflow.tasks.get(number=1)
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(action_method, False),
+    )
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.update_tasks_status()
+
+    # assert
+    execute_conditions_mock.assert_called_once_with(task)
+    resolve_start_action_mock.assert_not_called()
+    action_method.assert_not_called()
+    resume_task_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_not_called()
+
+
+def test_update_tasks_status__active_other_action__call_action_method(mocker):
+
+    """ Task 1 is active and its conditions now give the skip
+        action: the action is run directly without resolving,
+        the task is not resumed or completed """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.filter(
+        number__in=(2, 3),
+    ).update(status=TaskStatus.COMPLETED)
+    task = workflow.tasks.get(number=1)
+    action_method = mocker.Mock(__name__=ConditionAction.SKIP_TASK)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(action_method, True),
+    )
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.update_tasks_status()
+
+    # assert
+    execute_conditions_mock.assert_called_once_with(task)
+    resolve_start_action_mock.assert_not_called()
+    action_method.assert_called_once_with(task=task)
+    resume_task_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_not_called()
+
+
+def test_update_tasks_status__workflow_completed__stop_updating(mocker):
+
+    """ Tasks 2 and 3 are pending, the workflow is completed
+        after the action of task 2 (e.g. end workflow):
+        task 3 is not evaluated and the workflow
+        is not completed again """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.filter(number=1).update(status=TaskStatus.COMPLETED)
+    workflow.status = WorkflowStatus.DONE
+    workflow.save(update_fields=['status'])
+    task_2 = workflow.tasks.get(number=2)
+    action_method = mocker.Mock(__name__=ConditionAction.END_WORKFLOW)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(action_method, True),
+    )
+    end_process_mock = mocker.Mock(__name__=ConditionAction.END_WORKFLOW)
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+        return_value=(end_process_mock, {'by_condition': False}),
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.update_tasks_status()
+
+    # assert
+    execute_conditions_mock.assert_called_once_with(task_2)
+    resolve_start_action_mock.assert_called_once_with(
+        task=task_2,
+        action_method=action_method,
+        by_condition=False,
+    )
+    end_process_mock.assert_called_once_with(task=task_2, by_condition=False)
+    resume_task_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_not_called()
+
+
+def test_update_tasks_status__no_apd_after_loop__call_complete_wf(mocker):
+
+    """ All tasks are completed: no conditions are evaluated
+        and the running workflow is completed """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.update(status=TaskStatus.COMPLETED)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+    )
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+    )
+    resume_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.resume_task',
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.complete_task',
+    )
+    complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service.update_tasks_status()
+
+    # assert
+    execute_conditions_mock.assert_not_called()
+    resolve_start_action_mock.assert_not_called()
+    resume_task_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    complete_workflow_mock.assert_called_once_with()
 
 
 def test_complete_task_for_user__one_user_performer__ok(mocker):
