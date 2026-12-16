@@ -11,8 +11,9 @@ import { ESubscriptionPlan } from '../../../types/account';
 import { EExtraFieldType, ITemplate, ITemplateClient } from '../../../types/template';
 import { makeExtraField } from '../../../__stubs__/fields.factory';
 import { makeFieldsetBindingClient } from '../../../__stubs__/fieldsets.factory';
-import { makeKickoffClient } from '../../../__stubs__/templates.factory';
-import {
+import { makeKickoffClient, makeTemplateTaskClient } from '../../../__stubs__/templates.factory';
+import { ETaskFormParts } from '../../../components/TemplateEdit/types';
+import templateValidationReducer, {
   clearTemplateValidationErrors,
   removeTemplateValidationErrors,
   setTemplateValidationErrors,
@@ -248,7 +249,48 @@ describe('fetchSaveTemplate validation errors', () => {
 
     const dispatched = await runSave(template, [makeValidationError({ ...kickoffField, name: 'Old name' })]);
 
-    expect(dispatched).toContainEqual(removeTemplateValidationErrors(['field-user']));
+    expect(dispatched).toContainEqual(removeTemplateValidationErrors([{ apiName: 'field-user', section: null }]));
+  });
+
+  it('keeps a still-current performers error when a task-level error sharing task apiName is fixed', async () => {
+    const previousTask = makeTemplateTaskClient({
+      uuid: 'task-uuid-1',
+      apiName: 'task-1',
+      name: 'Old name',
+      rawPerformers: [],
+    });
+    const updatedTask = { ...previousTask, name: 'Updated name' };
+    const template = makeTemplate({ tasks: [updatedTask] });
+    const taskNameError: ITemplateValidationError = {
+      apiName: 'task-1',
+      message: 'Task name is invalid',
+      target: { taskUuid: 'task-uuid-1', section: null, elementApiName: 'task-1' },
+      entitySnapshot: getValidationErrorEntitySnapshot({
+        name: previousTask.name,
+        description: previousTask.description,
+        delay: previousTask.delay,
+        rawPerformers: previousTask.rawPerformers,
+        revertTask: previousTask.revertTask,
+        conditions: previousTask.conditions,
+      }),
+    };
+    const performersError: ITemplateValidationError = {
+      apiName: 'task-1',
+      message: 'validation.task-performers-empty',
+      target: { taskUuid: 'task-uuid-1', section: ETaskFormParts.AssignPerformers, elementApiName: 'task-1' },
+      entitySnapshot: getValidationErrorEntitySnapshot(previousTask.rawPerformers),
+    };
+    (updateTemplate as jest.Mock).mockResolvedValue(template);
+
+    const dispatched = await runSave(template, [taskNameError, performersError]);
+    const removeAction = dispatched.find((action) => action.type === removeTemplateValidationErrors.type);
+    expect(removeAction).toBeDefined();
+
+    const nextState = templateValidationReducer(
+      { errors: [taskNameError, performersError], batchId: 1, focusTarget: null },
+      removeAction as ReturnType<typeof removeTemplateValidationErrors>,
+    );
+    expect(nextState.errors).toEqual([performersError]);
   });
 
   it('clears the error after the template is saved as active', async () => {

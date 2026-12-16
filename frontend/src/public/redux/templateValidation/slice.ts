@@ -2,7 +2,7 @@ import { createSlice } from '@reduxjs/toolkit';
 import type { PayloadAction } from '@reduxjs/toolkit';
 
 import { ETemplateActions } from '../template/actions';
-import type { ITemplateValidationError, ITemplateValidationStore } from './types';
+import type { ITemplateValidationError, ITemplateValidationErrorKey, ITemplateValidationStore } from './types';
 
 const clearErrors = (state: ITemplateValidationStore) => {
   state.errors = [];
@@ -24,8 +24,11 @@ const templateValidationSlice = createSlice({
       state.batchId += 1;
       state.focusTarget = action.payload[0]?.target ?? null;
     },
-    removeTemplateValidationErrors: (state, action: PayloadAction<string[]>) => {
-      state.errors = state.errors.filter(({ apiName }) => !action.payload.includes(apiName));
+    removeTemplateValidationErrors: (state, action: PayloadAction<ITemplateValidationErrorKey[]>) => {
+      state.errors = state.errors.filter(
+        ({ apiName, target }) =>
+          !action.payload.some((item) => item.apiName === apiName && item.section === target.section),
+      );
     },
     clearTemplateValidationErrors: clearErrors,
     clearTemplateValidationFocus: (state) => {

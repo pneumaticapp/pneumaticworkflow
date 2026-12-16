@@ -5,12 +5,13 @@ import reducer, {
   setTemplateValidationErrors,
 } from '../slice';
 import { ETemplateActions } from '../../template/actions';
+import { ETaskFormParts } from '../../../components/TemplateEdit/types';
 import type { ITemplateValidationError } from '../types';
 
-const makeError = (apiName: string): ITemplateValidationError => ({
+const makeError = (apiName: string, section: ETaskFormParts | null = null): ITemplateValidationError => ({
   apiName,
   message: 'Fill in the condition',
-  target: { taskUuid: 'task-uuid', section: null, elementApiName: apiName },
+  target: { taskUuid: 'task-uuid', section, elementApiName: apiName },
   entitySnapshot: '{}',
 });
 
@@ -23,11 +24,17 @@ describe('templateValidation slice', () => {
     expect(state.focusTarget).toEqual({ taskUuid: 'task-uuid', section: null, elementApiName: 'a' });
   });
 
-  it('removes fixed errors without starting a new batch', () => {
-    const withErrors = reducer(initialState, setTemplateValidationErrors([makeError('a'), makeError('b')]));
-    const state = reducer(withErrors, removeTemplateValidationErrors(['a']));
+  it('removes fixed errors by apiName and section without starting a new batch', () => {
+    const withErrors = reducer(
+      initialState,
+      setTemplateValidationErrors([makeError('a'), makeError('a', ETaskFormParts.AssignPerformers), makeError('b')]),
+    );
+    const state = reducer(withErrors, removeTemplateValidationErrors([{ apiName: 'a', section: null }]));
 
-    expect(state.errors.map(({ apiName }) => apiName)).toEqual(['b']);
+    expect(state.errors.map(({ apiName, target }) => `${apiName}:${target.section}`)).toEqual([
+      `a:${ETaskFormParts.AssignPerformers}`,
+      'b:null',
+    ]);
     expect(state.batchId).toBe(1);
     expect(state.focusTarget).toEqual({ taskUuid: 'task-uuid', section: null, elementApiName: 'a' });
   });

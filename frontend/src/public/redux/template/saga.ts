@@ -230,12 +230,12 @@ function* syncTemplateValidationErrors(savedTemplate: ITemplateClient, isSavedAs
     return;
   }
 
-  const staleApiNames = validationErrors
+  const staleErrorKeys = validationErrors
     .filter((error) => !isValidationErrorCurrent(savedTemplate, error))
-    .map(({ apiName }) => apiName);
+    .map(({ apiName, target }) => ({ apiName, section: target.section }));
 
-  if (staleApiNames.length > 0) {
-    yield put(removeTemplateValidationErrors(staleApiNames));
+  if (staleErrorKeys.length > 0) {
+    yield put(removeTemplateValidationErrors(staleErrorKeys));
   }
 }
 

@@ -18,6 +18,11 @@ export interface ITemplateValidationError {
   entitySnapshot: string;
 }
 
+export interface ITemplateValidationErrorKey {
+  apiName: string;
+  section: ETaskFormParts | null;
+}
+
 export interface ITemplateValidationStore {
   errors: ITemplateValidationError[];
   batchId: number;
