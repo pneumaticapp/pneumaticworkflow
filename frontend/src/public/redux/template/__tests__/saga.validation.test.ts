@@ -150,6 +150,40 @@ describe('fetchSaveTemplate validation errors', () => {
     expect(NotificationManager.notifyApiError).not.toHaveBeenCalled();
   });
 
+  it('preserves still-valid unrelated inline errors and replaces stale or same-element ones on save error', async () => {
+    const otherField = makeExtraField({ apiName: 'field-other', type: EExtraFieldType.String, name: '' });
+    const fixedField = makeExtraField({ apiName: 'field-fixed', type: EExtraFieldType.String, name: 'Fixed' });
+    const template = makeTemplate({
+      isActive: true,
+      kickoff: makeKickoffClient({ fields: [kickoffField, otherField, fixedField] }),
+    });
+    const unrelatedError: ITemplateValidationError = {
+      apiName: 'field-other',
+      message: 'validation.kickoff-field-empty',
+      target: { taskUuid: null, section: null, elementApiName: 'field-other' },
+      entitySnapshot: getValidationErrorEntitySnapshot(otherField),
+    };
+    const staleError: ITemplateValidationError = {
+      apiName: 'field-fixed',
+      message: 'validation.kickoff-field-empty',
+      target: { taskUuid: null, section: null, elementApiName: 'field-fixed' },
+      entitySnapshot: getValidationErrorEntitySnapshot({ ...fixedField, name: '' }),
+    };
+    const previousSameElementError = makeValidationError(kickoffField);
+    (updateTemplate as jest.Mock).mockRejectedValue(apiError('field-user'));
+
+    const dispatched = await runSave(template, [unrelatedError, staleError, previousSameElementError]);
+
+    const stored = dispatched.find((action) => action.type === setTemplateValidationErrors.type);
+    expect(stored?.payload).toEqual([
+      expect.objectContaining({
+        apiName: 'field-user',
+        message: 'User field must be required',
+      }),
+      unrelatedError,
+    ]);
+  });
+
   it('shows the toast instead of an inline error when the element was corrected during the request', async () => {
     const correctedTemplate = makeTemplate({
       kickoff: makeKickoffClient({ fields: [{ ...kickoffField, isRequired: true }] }),

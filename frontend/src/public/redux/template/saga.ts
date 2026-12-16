@@ -179,6 +179,12 @@ function* fetchTemplateFromSystem({ payload: id }: TLoadTemplateFromSystem) {
   }
 }
 
+const isValidationErrorCurrent = (template: ITemplateClient, error: ITemplateValidationError) => {
+  const current = createTemplateValidationError(template, error.apiName, error.message, error.target.section);
+
+  return Boolean(current && current.entitySnapshot === error.entitySnapshot);
+};
+
 function* reportTemplateSaveError(error: unknown, submittedTemplate?: ITemplateClient) {
   const apiName = normalizeToCustomError(error)?.details?.api_name;
   const message = getErrorMessage(error);
@@ -204,7 +210,14 @@ function* reportTemplateSaveError(error: unknown, submittedTemplate?: ITemplateC
     return;
   }
 
-  yield put(setTemplateValidationErrors([validationError]));
+  const existingErrors: ITemplateValidationError[] = yield select(getTemplateValidationErrors);
+  const preservedErrors = existingErrors.filter(
+    (item) =>
+      (item.apiName !== validationError.apiName || item.target.section !== validationError.target.section) &&
+      isValidationErrorCurrent(editingTemplate, item),
+  );
+
+  yield put(setTemplateValidationErrors([validationError, ...preservedErrors]));
 }
 
 function* syncTemplateValidationErrors(savedTemplate: ITemplateClient, isSavedAsActive: boolean) {
@@ -218,11 +231,7 @@ function* syncTemplateValidationErrors(savedTemplate: ITemplateClient, isSavedAs
   }
 
   const staleApiNames = validationErrors
-    .filter(({ apiName, message, target, entitySnapshot }) => {
-      const current = createTemplateValidationError(savedTemplate, apiName, message, target.section);
-
-      return !current || current.entitySnapshot !== entitySnapshot;
-    })
+    .filter((error) => !isValidationErrorCurrent(savedTemplate, error))
     .map(({ apiName }) => apiName);
 
   if (staleApiNames.length > 0) {
