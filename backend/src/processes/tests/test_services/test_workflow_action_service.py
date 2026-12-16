@@ -1888,7 +1888,7 @@ def test__start_next_tasks__pending_tasks_exist__run_first_action(mocker):
     """ Called without a parent task, tasks 2 and 3 are pending
         and the first one has a condition action: the action
         is resolved and run only for task 2 with
-        by_complete_task=None, the loop stops after it
+        by_complete_task=False, the loop stops after it
         and the workflow is not ended """
 
     # arrange
@@ -1927,7 +1927,7 @@ def test__start_next_tasks__pending_tasks_exist__run_first_action(mocker):
     )
     resolved_action_mock.assert_called_once_with(
         task=task_2,
-        by_complete_task=None,
+        by_complete_task=False,
         by_condition=by_condition,
     )
     end_process_mock.assert_not_called()
@@ -1983,7 +1983,7 @@ def test__start_next_tasks__first_pending_no_action__run_next_action(mocker):
     )
     resolved_action_mock.assert_called_once_with(
         task=task_3,
-        by_complete_task=None,
+        by_complete_task=False,
         by_condition=by_condition,
     )
     end_process_mock.assert_not_called()
@@ -2099,6 +2099,10 @@ def test__start_next_tasks__no_pending_apd_exists__no_end_process(mocker):
         'src.processes.services.workflow_action.WorkflowActionService'
         '.end_process',
     )
+    force_complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.force_complete_workflow',
+    )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
     # act
@@ -2107,13 +2111,14 @@ def test__start_next_tasks__no_pending_apd_exists__no_end_process(mocker):
     # assert
     execute_conditions_mock.assert_not_called()
     end_process_mock.assert_not_called()
+    force_complete_workflow_mock.assert_not_called()
 
 
-def test__start_next_tasks__no_pending_no_apd__call_end_process(mocker):
+def test__start_next_tasks__no_pending_no_apd__force_complete(mocker):
 
-    """ All tasks are completed, called without a parent task:
-        the workflow is ended with task=None
-        and by_complete_task=None """
+    """ All tasks are completed, called without a parent task
+        (e.g. after a return): there is no task the workflow
+        is completed by, so it is force completed """
 
     # arrange
     account = create_test_account()
@@ -2128,18 +2133,55 @@ def test__start_next_tasks__no_pending_no_apd__call_end_process(mocker):
         'src.processes.services.workflow_action.WorkflowActionService'
         '.end_process',
     )
+    force_complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.force_complete_workflow',
+    )
     service = WorkflowActionService(user=owner, workflow=workflow)
-    parent_task = None
 
     # act
-    service._start_next_tasks(parent_task=parent_task)
+    service._start_next_tasks()
 
     # assert
     execute_conditions_mock.assert_not_called()
-    end_process_mock.assert_called_once_with(
-        task=parent_task,
-        by_complete_task=None,
+    end_process_mock.assert_not_called()
+    force_complete_workflow_mock.assert_called_once_with()
+
+
+def test__start_next_tasks__parent_skipped_no_apd__force_complete(mocker):
+
+    """ No tasks are left, called after the last task
+        is skipped: the skipped task does not complete
+        the workflow, so it is force completed """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    workflow.tasks.exclude(number=3).update(status=TaskStatus.COMPLETED)
+    workflow.tasks.filter(number=3).update(status=TaskStatus.SKIPPED)
+    task_3 = workflow.tasks.get(number=3)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
     )
+    end_process_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.end_process',
+    )
+    force_complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.force_complete_workflow',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._start_next_tasks(parent_task=task_3)
+
+    # assert
+    execute_conditions_mock.assert_not_called()
+    end_process_mock.assert_not_called()
+    force_complete_workflow_mock.assert_called_once_with()
 
 
 def test__start_next_tasks__parent_completed_no_apd__end_by_complete_task(
@@ -2164,6 +2206,10 @@ def test__start_next_tasks__parent_completed_no_apd__end_by_complete_task(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.end_process',
     )
+    force_complete_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.force_complete_workflow',
+    )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
     # act
@@ -2175,6 +2221,7 @@ def test__start_next_tasks__parent_completed_no_apd__end_by_complete_task(
         task=task_3,
         by_complete_task=True,
     )
+    force_complete_workflow_mock.assert_not_called()
 
 
 def test__start_prev_tasks__no_active_descendant__start_parent(mocker):

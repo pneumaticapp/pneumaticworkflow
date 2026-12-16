@@ -855,9 +855,10 @@ class WorkflowActionService:
     ):
 
         """ Run the action of the first pending task whose conditions
-            allow it, or end the workflow when nothing is left """
+            allow it, or end the workflow when nothing is left:
+            by the completed parent task or force if there is none """
 
-        by_complete_task = parent_task and parent_task.is_completed
+        by_complete_task = bool(parent_task and parent_task.is_completed)
         if self.workflow.tasks.pending().exists():
             for task in self.workflow.tasks.pending():
                 action_method, by_condition = self.execute_conditions(task)
@@ -878,10 +879,10 @@ class WorkflowActionService:
                     break
         else:  # noqa: PLR5501
             if not self.workflow.tasks.apd_status().exists():
-                self.end_process(
-                    task=parent_task,
-                    by_complete_task=by_complete_task,
-                )
+                if by_complete_task:
+                    self.end_process(task=parent_task, by_complete_task=True)
+                else:
+                    self.force_complete_workflow()
 
     def _start_target_tasks(
         self,
