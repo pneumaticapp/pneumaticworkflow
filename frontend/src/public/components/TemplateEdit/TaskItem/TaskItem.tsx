@@ -61,7 +61,7 @@ export const TaskItem = ({ task, toggleIsOpenTask, setScrollTarget }: ITaskItemP
         >
           <RichText text={name} variables={allVariables} isMarkdownMode={false} />
         </div>
-        <TemplateValidationError apiNames={[task.apiName]} section={null} />
+        <TemplateValidationError apiNames={[task.apiName]} section={null} shouldScrollOnFocus={false} />
 
         {description && (
           <div

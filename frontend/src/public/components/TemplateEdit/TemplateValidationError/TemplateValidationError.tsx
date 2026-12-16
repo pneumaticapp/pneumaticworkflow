@@ -1,5 +1,4 @@
-import * as React from 'react';
-import { useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useIntl } from 'react-intl';
 import { useDispatch, useSelector } from 'react-redux';
 
@@ -13,7 +12,11 @@ import type { ITemplateValidationErrorProps } from './types';
 
 import styles from './TemplateValidationError.css';
 
-export function TemplateValidationError({ apiNames, section }: ITemplateValidationErrorProps) {
+export function TemplateValidationError({
+  apiNames,
+  section,
+  shouldScrollOnFocus = true,
+}: ITemplateValidationErrorProps) {
   const { messages, formatMessage } = useIntl();
   const dispatch = useDispatch();
   const validationErrors = useSelector(getTemplateValidationErrors);
@@ -24,7 +27,8 @@ export function TemplateValidationError({ apiNames, section }: ITemplateValidati
   const validationError = validationErrors.find(
     ({ target }) => apiNames.includes(target.elementApiName) && (section === undefined || target.section === section),
   );
-  const isFocused = Boolean(validationError) && validationError?.target.elementApiName === focusApiName;
+  const isFocused =
+    shouldScrollOnFocus && Boolean(validationError) && validationError?.target.elementApiName === focusApiName;
 
   useEffect(() => {
     if (!isFocused) return;

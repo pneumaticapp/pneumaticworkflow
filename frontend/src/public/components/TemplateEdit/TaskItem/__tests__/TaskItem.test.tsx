@@ -1,10 +1,12 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useDispatch, useSelector } from 'react-redux';
 
-import { ITemplateTaskClient } from '../../../../types/template';
+import type { ITemplateTaskClient } from '../../../../types/template';
 import { makeFieldsetBindingClient } from '../../../../__stubs__/fieldsets.factory';
 import { makeTemplateTaskClient } from '../../../../__stubs__/templates.factory';
+import { clearTemplateValidationFocus } from '../../../../redux/templateValidation/slice';
 import { ETaskFormParts } from '../../types';
 
 jest.mock('react', () => {
@@ -96,6 +98,44 @@ describe('TaskItem', () => {
       expect(setScrollTarget).toHaveBeenCalledTimes(1);
       expect(setScrollTarget).toHaveBeenCalledWith(ETaskFormParts.Fields);
       expect(toggleIsOpenTask).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('task-level validation error', () => {
+    it('renders the error without scrolling or clearing validation focus', () => {
+      const dispatch = jest.fn();
+      const scrollIntoView = jest.fn();
+      const task = makeTask({ apiName: 'task-1', uuid: 'task-uuid-1' });
+      window.HTMLElement.prototype.scrollIntoView = scrollIntoView;
+      (useDispatch as jest.Mock).mockReturnValue(dispatch);
+      (useSelector as jest.Mock).mockImplementation((selector: (state: unknown) => unknown) =>
+        selector({
+          templateValidation: {
+            errors: [
+              {
+                apiName: 'task-1',
+                message: 'Task name is required',
+                target: { taskUuid: 'task-uuid-1', section: null, elementApiName: 'task-1' },
+                entitySnapshot: '{}',
+              },
+            ],
+            batchId: 1,
+            focusApiName: 'task-1',
+          },
+        }),
+      );
+
+      render(
+        React.createElement(TaskItem, {
+          task,
+          setScrollTarget: jest.fn(),
+          toggleIsOpenTask: jest.fn(),
+        }),
+      );
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Task name is required');
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalledWith(clearTemplateValidationFocus());
     });
   });
 });

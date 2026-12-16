@@ -56,6 +56,16 @@ describe('TemplateValidationError', () => {
     expect(window.HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
   });
 
+  it('shows the message without scrolling or clearing focus when shouldScrollOnFocus is false', () => {
+    mockValidationErrors([makeError()]);
+
+    render(<TemplateValidationError apiNames={['predicate-1']} shouldScrollOnFocus={false} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Value is required');
+    expect(window.HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it('translates a message that is a dictionary key', () => {
     mockValidationErrors([makeError({ message: 'validation.condition-incomplete' })]);
 
