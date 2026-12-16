@@ -10,6 +10,7 @@ import { NotificationManager } from '../../../components/UI/Notifications';
 import { ESubscriptionPlan } from '../../../types/account';
 import { EExtraFieldType, ITemplate, ITemplateClient } from '../../../types/template';
 import { makeExtraField } from '../../../__stubs__/fields.factory';
+import { makeFieldsetBindingClient } from '../../../__stubs__/fieldsets.factory';
 import { makeKickoffClient } from '../../../__stubs__/templates.factory';
 import {
   clearTemplateValidationErrors,
@@ -79,7 +80,11 @@ const makeValidationError = (snapshotSource: unknown): ITemplateValidationError 
 const runSave = async (
   template: ITemplateClient,
   validationErrors: ITemplateValidationError[] = [],
-  failWhileEditing?: { editedTemplate: ITemplateClient; error: unknown },
+  options?: {
+    editedTemplate: ITemplateClient;
+    error?: unknown;
+    resolvedTemplate?: ITemplateClient;
+  },
 ) => {
   const dispatched: IDispatchedAction[] = [];
   const channel = stdChannel();
@@ -90,11 +95,11 @@ const runSave = async (
     templateValidation: { errors: validationErrors, batchId: 1, focusApiName: null },
   };
 
-  if (failWhileEditing) {
+  if (options) {
     (updateTemplate as jest.Mock).mockImplementation(() => {
-      state.template.data = failWhileEditing.editedTemplate;
+      state.template.data = options.editedTemplate;
 
-      return Promise.reject(failWhileEditing.error);
+      return options.error !== undefined ? Promise.reject(options.error) : Promise.resolve(options.resolvedTemplate);
     });
   }
 
@@ -227,5 +232,45 @@ describe('fetchSaveTemplate validation errors', () => {
     const dispatched = await runSave(makeTemplate({ isActive: true }), [makeValidationError(kickoffField)]);
 
     expect(dispatched).not.toContainEqual(clearTemplateValidationErrors());
+  });
+
+  it.each([8, undefined])(
+    'keeps existing errors when a successful active save belongs to another template (current id: %s)',
+    async (id) => {
+      const submittedTemplate = makeTemplate({ isActive: true });
+      const otherTemplate = makeTemplate({ id, isActive: false });
+
+      const dispatched = await runSave(submittedTemplate, [makeValidationError(kickoffField)], {
+        editedTemplate: otherTemplate,
+        resolvedTemplate: submittedTemplate,
+      });
+
+      expect(dispatched.map((action) => action.type)).not.toContain(clearTemplateValidationErrors.type);
+      expect(dispatched.map((action) => action.type)).not.toContain(removeTemplateValidationErrors.type);
+    },
+  );
+
+  it('keeps existing errors when a successful draft save belongs to another template', async () => {
+    const submittedTemplate = makeTemplate({ id: 7, isActive: false });
+    const otherFieldset = makeFieldsetBindingClient({ apiNameBinding: 'fieldset-other', title: '' });
+    const otherTemplate = makeTemplate({
+      id: 8,
+      isActive: false,
+      kickoff: makeKickoffClient({ fieldsets: [otherFieldset] }),
+    });
+    const otherError: ITemplateValidationError = {
+      apiName: 'fieldset-other',
+      message: 'validation.fieldset-title-empty',
+      target: { taskUuid: null, section: null, elementApiName: 'fieldset-other' },
+      entitySnapshot: getValidationErrorEntitySnapshot(otherFieldset),
+    };
+
+    const dispatched = await runSave(submittedTemplate, [otherError], {
+      editedTemplate: otherTemplate,
+      resolvedTemplate: submittedTemplate,
+    });
+
+    expect(dispatched.map((action) => action.type)).not.toContain(clearTemplateValidationErrors.type);
+    expect(dispatched.map((action) => action.type)).not.toContain(removeTemplateValidationErrors.type);
   });
 });

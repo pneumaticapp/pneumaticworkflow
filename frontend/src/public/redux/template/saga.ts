@@ -314,11 +314,13 @@ function* fetchSaveTemplate(onSuccess?: () => void, onFailed?: () => void) {
   };
 
   yield put(setTemplate(newTemplateState));
-  yield call(
-    syncTemplateValidationErrors,
-    newTemplateState,
-    Boolean(templateRequest.isActive && savedTemplate.isActive),
-  );
+  if (editingTemplate.id === lastTemplateState.id) {
+    yield call(
+      syncTemplateValidationErrors,
+      newTemplateState,
+      Boolean(templateRequest.isActive && savedTemplate.isActive),
+    );
+  }
 
   if (isTemplateCreated) {
     const redirectUrl = ERoutes.TemplatesEdit.replace(':id', String(savedTemplate.id));
