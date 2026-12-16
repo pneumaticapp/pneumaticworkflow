@@ -19,6 +19,7 @@ from src.logs.events.enums import (
     EventCategory,
     FileEvents,
     GroupEvents,
+    SlackEvents,
     TaskEvents,
     TemplateEvents,
     UserEvents,
@@ -51,6 +52,7 @@ EVENT_CLASSES = (
     WebhookEvents,
     FileEvents,
     AdminEvents,
+    SlackEvents,
 )
 
 

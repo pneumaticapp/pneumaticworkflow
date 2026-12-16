@@ -19,6 +19,7 @@ class EventCategory:
     WEBHOOKS = 'webhooks'
     FILES = 'files'
     ADMIN = 'admin'
+    SLACK = 'slack'
 
     LITERALS = Literal[
         WORKFLOWS,
@@ -33,6 +34,7 @@ class EventCategory:
         WEBHOOKS,
         FILES,
         ADMIN,
+        SLACK,
     ]
     VALUES = set(get_args(LITERALS))
 
@@ -215,3 +217,9 @@ class AdminEvents:
     CREATE = 'admin.create'
     UPDATE = 'admin.update'
     DELETE = 'admin.delete'
+
+
+class SlackEvents:
+    """Notifications of the Pneumatic team the Slack API refused."""
+
+    NEW_SIGNUP = 'slack.new_signup'
