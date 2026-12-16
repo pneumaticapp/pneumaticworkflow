@@ -1,11 +1,11 @@
-import * as React from 'react';
+import React from 'react';
 import { act, render } from '@testing-library/react';
 
 import { TemplateEntity } from '../TemplateEntity';
 import { WorkflowTaskFormContainer } from '../../TaskForm';
 import { useOpenOnValidationError } from '../../TemplateValidationError';
 import { makeTemplateTaskClient } from '../../../../__stubs__/templates.factory';
-import { ITemplateEntityProps } from '../TemplateEntity.props';
+import type { ITemplateEntityProps } from '../TemplateEntity.props';
 
 jest.mock('../../TaskForm', () => ({ WorkflowTaskFormContainer: jest.fn(() => null) }));
 jest.mock('../../TaskItem', () => ({ TaskItem: () => null }));

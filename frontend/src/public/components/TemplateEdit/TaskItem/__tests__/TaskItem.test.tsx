@@ -75,6 +75,16 @@ describe('TaskItem', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    (useDispatch as jest.Mock).mockReturnValue(jest.fn());
+    (useSelector as jest.Mock).mockImplementation((selector: (state: unknown) => unknown) =>
+      selector({
+        templateValidation: {
+          errors: [],
+          batchId: 0,
+          focusTarget: null,
+        },
+      }),
+    );
     (getKickoff as jest.Mock).mockReturnValue({ fields: [], fieldsets: [] });
     (getTemplateTasks as jest.Mock).mockReturnValue([]);
     (getTemplateData as jest.Mock).mockReturnValue({ id: 1 });
@@ -102,6 +112,12 @@ describe('TaskItem', () => {
   });
 
   describe('task-level validation error', () => {
+    const originalScrollIntoView = window.HTMLElement.prototype.scrollIntoView;
+
+    afterEach(() => {
+      window.HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    });
+
     it('renders the error without scrolling or clearing validation focus', () => {
       const dispatch = jest.fn();
       const scrollIntoView = jest.fn();

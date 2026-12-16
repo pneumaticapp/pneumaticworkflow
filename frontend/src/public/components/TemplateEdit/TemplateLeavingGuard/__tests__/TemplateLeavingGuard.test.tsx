@@ -1,14 +1,19 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 import { useDispatch, useSelector } from 'react-redux';
-import { Location } from 'history';
+import type { Location } from 'history';
 
 import { TemplateLeavingGuard } from '../TemplateLeavingGuard';
 import { ERoutes } from '../../../../constants/routes';
-import { ITemplateClient } from '../../../../types/template';
+import { ETemplateOwnerRole, ETemplateOwnerType } from '../../../../types/template';
+import type { ITemplateClient } from '../../../../types/template';
+import { makeTemplateTaskClient } from '../../../../__stubs__/templates.factory';
+import { setTemplateValidationErrors } from '../../../../redux/templateValidation/slice';
+import { ETaskFormParts } from '../../types';
 
 interface IGuardProps {
   when: boolean;
+  onConfirm(path: string): void;
   shouldBlockNavigation(location: Location): boolean;
 }
 
@@ -38,8 +43,8 @@ const mockTemplate = (overrides: Partial<ITemplateClient> = {}): ITemplateClient
     ...overrides,
   }) as ITemplateClient;
 
-const renderGuard = (template: ITemplateClient, isTemplateDeleted = false) => {
-  (useDispatch as jest.Mock).mockReturnValue(jest.fn());
+const renderGuard = (template: ITemplateClient, isTemplateDeleted = false, dispatch = jest.fn()) => {
+  (useDispatch as jest.Mock).mockReturnValue(dispatch);
   (useSelector as jest.Mock).mockImplementation((selector: (state: unknown) => unknown) =>
     selector({
       template: { data: template },
@@ -85,5 +90,43 @@ describe('TemplateLeavingGuard', () => {
 
     expect(guardProps.current?.shouldBlockNavigation({ pathname: ERoutes.Workflows } as Location)).toBe(true);
     expect(guardProps.current?.shouldBlockNavigation({ pathname: '/templates/edit/42/' } as Location)).toBe(false);
+  });
+
+  it('should dispatch located validation errors and block activation on confirm when a task has no performers', () => {
+    const dispatch = jest.fn();
+    const invalidTask = makeTemplateTaskClient({
+      uuid: 'task-uuid-1',
+      apiName: 'task-1',
+      rawPerformers: [],
+    });
+    const template = mockTemplate({
+      owners: [
+        {
+          apiName: 'owner-1',
+          sourceId: '1',
+          type: ETemplateOwnerType.User,
+          role: ETemplateOwnerRole.Owner,
+        },
+      ],
+      tasks: [invalidTask],
+    });
+
+    renderGuard(template, false, dispatch);
+    guardProps.current?.onConfirm(ERoutes.Workflows);
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith(
+      setTemplateValidationErrors([
+        expect.objectContaining({
+          apiName: 'task-1',
+          message: 'validation.task-performers-empty',
+          target: {
+            taskUuid: 'task-uuid-1',
+            section: ETaskFormParts.AssignPerformers,
+            elementApiName: 'task-1',
+          },
+        }),
+      ]),
+    );
   });
 });

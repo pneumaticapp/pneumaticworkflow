@@ -171,17 +171,39 @@ describe('TemplateControlls — fieldset logic', () => {
     expect(getRunnableWorkflow).toHaveBeenCalledWith(template, {}, [mappedFieldset]);
     expect(openRunWorkflowModal).toHaveBeenCalledWith(runnableWorkflow);
   });
+});
+
+describe('TemplateControlls — activation validation', () => {
+  const makeProps = (overrides: Partial<ITemplateControllsProps> = {}) => ({
+    template: getTemplate('5'),
+    templateStatus: ETemplateStatus.Saved,
+    isSubscribed: false,
+    cloneTemplate: jest.fn(),
+    patchTemplate: jest.fn(),
+    deleteTemplate: jest.fn(),
+    openRunWorkflowModal: jest.fn(),
+    onTemplateDeleted: jest.fn(),
+    ...overrides,
+  });
+
+  const formatMsg = (id: string) => intlMock.formatMessage({ id });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (useDispatch as jest.Mock).mockReturnValue(jest.fn());
+    (collectTemplateValidationErrors as jest.Mock).mockReturnValue({ errors: [], unlinkedMessageIds: [] });
+  });
 
   it('stores located validation errors instead of enabling an invalid template', () => {
     const dispatch = jest.fn();
-    (useDispatch as jest.Mock).mockReturnValue(dispatch);
+    (useDispatch as jest.Mock).mockReturnValueOnce(dispatch);
     const validationError: ITemplateValidationError = {
       apiName: 'predicate-1',
       message: 'Fill in the condition',
       target: { taskUuid: 'task-uuid', section: null, elementApiName: 'predicate-1' },
       entitySnapshot: '{}',
     };
-    (collectTemplateValidationErrors as jest.Mock).mockReturnValue({
+    (collectTemplateValidationErrors as jest.Mock).mockReturnValueOnce({
       errors: [validationError],
       unlinkedMessageIds: [],
     });
@@ -197,7 +219,7 @@ describe('TemplateControlls — fieldset logic', () => {
   });
 
   it('warns about an error it cannot locate and keeps the template disabled', () => {
-    (collectTemplateValidationErrors as jest.Mock).mockReturnValue({
+    (collectTemplateValidationErrors as jest.Mock).mockReturnValueOnce({
       errors: [],
       unlinkedMessageIds: ['validation.task-performers-empty'],
     });
