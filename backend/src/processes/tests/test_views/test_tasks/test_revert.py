@@ -578,6 +578,135 @@ def test_revert__parallel_end_on_task_2__start_task_1_keep_active(api_client):
     assert task_3.status == TaskStatus.PENDING
 
 
+def test_revert__return_target_ends_workflow__keep_parallel_branch_active(
+    mocker,
+    api_client,
+):
+
+    """
+             task_1        (return to, condition: end workflow)
+             /    \\
+        task_2    task_3
+                           (task_2: revert from, task_3: active)
+
+    task_1 ends the workflow on return, but its child tasks are still
+    deactivated: active task_3 is reset to pending in the completed
+    workflow and its performers get a second "task removed"
+    notification
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=2,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+
+    # Task 3 starts after task 1, in parallel with task 2
+    task_3.conditions.all().delete()
+    task_3.parents = [task_1.api_name]
+    task_3.status = TaskStatus.ACTIVE
+    task_3.date_started = task_2.date_started
+    task_3.date_first_started = task_2.date_started
+    task_3.save(
+        update_fields=[
+            'parents',
+            'status',
+            'date_started',
+            'date_first_started',
+        ],
+    )
+    condition_3 = Condition.objects.create(
+        task=task_3,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_3 = Rule.objects.create(condition=condition_3)
+    Predicate.objects.create(
+        rule=rule_3,
+        operator=PredicateOperator.COMPLETED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+
+    # Task 1 ends the workflow
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='End workflow',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='Yes',
+        account=owner.account,
+    )
+    condition_1 = Condition.objects.create(
+        task=task_1,
+        action=ConditionAction.END_WORKFLOW,
+        order=0,
+    )
+    rule_1 = Rule.objects.create(condition=condition_1)
+    Predicate.objects.create(
+        rule=rule_1,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='Yes',
+    )
+    task_1_data = task_1.get_data_for_list()
+    task_2_data = task_2.get_data_for_list()
+    recipients = [(owner.id, owner.email)]
+    send_task_deleted_notification_mock = mocker.patch(
+        'src.processes.services.workflow_action.'
+        'send_task_deleted_notification.delay',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_2.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.DONE
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.PENDING
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.PENDING
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+    assert send_task_deleted_notification_mock.call_count == 3
+    send_task_deleted_notification_mock.assert_has_calls(
+        [
+            mocker.call(
+                task_id=task_2.id,
+                recipients=recipients,
+                account_id=owner.account_id,
+                task_data=task_2_data,
+            ),
+            mocker.call(
+                task_id=task_1.id,
+                recipients=recipients,
+                account_id=owner.account_id,
+                task_data=task_1_data,
+            ),
+            mocker.call(
+                task_id=task_3.id,
+                recipients=recipients,
+                account_id=owner.account_id,
+            ),
+        ],
+        any_order=True,
+    )
+
+
 def test_revert__to_first_skipped_task__validation_error(api_client):
 
     # arrange

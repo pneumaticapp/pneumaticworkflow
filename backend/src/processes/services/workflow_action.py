@@ -1701,10 +1701,9 @@ class WorkflowActionService:
             actions, _ = self._get_return_actions(revert_to_tasks)
             self._run_return_actions(actions)
 
-            for revert_to_task in revert_to_tasks:
-                self._deactivate_task(parent_task=revert_to_task)
-
             if not self.workflow.is_completed:
+                for revert_to_task in revert_to_tasks:
+                    self._deactivate_task(parent_task=revert_to_task)
                 self._start_next_tasks()
 
             self.check_delay_workflow()

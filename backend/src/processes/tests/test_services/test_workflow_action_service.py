@@ -11461,7 +11461,8 @@ def test__deactivate_task__action_skip_task__mark_deactivated(mocker):
 
 def test__return_workflow_to_task__not_running__set_running(mocker):
 
-    """ Not running workflow is set running """
+    """ Not running workflow is set running before the return actions,
+        so the child tasks are deactivated and next tasks started """
 
     # arrange
     account = create_test_account()
@@ -11523,7 +11524,8 @@ def test__return_workflow_to_task__not_running__set_running(mocker):
 
 def test__return_workflow_to_task__ok(mocker):
 
-    """ Revert from tasks reset, return actions run, next tasks started """
+    """ Revert from tasks reset, return actions run, workflow
+        is not completed: child tasks deactivated, next tasks started """
 
     # arrange
     account = create_test_account()
@@ -11617,11 +11619,12 @@ def test__return_workflow_to_task__ok(mocker):
     assert service._returned_tasks_ids == set()
 
 
-def test__return_workflow_to_task__workflow_completed__not_start_next_tasks(
+def test__return_workflow_to_task__completed__not_deactivate_and_start_next(
     mocker,
 ):
 
-    """ Workflow completed by return actions: next tasks not started """
+    """ Workflow completed by return actions: child tasks
+        are not deactivated and next tasks are not started """
 
     # arrange
     account = create_test_account()
@@ -11678,7 +11681,7 @@ def test__return_workflow_to_task__workflow_completed__not_start_next_tasks(
     reset_task_to_pending_mock.assert_called_once_with(revert_from_task)
     get_return_actions_mock.assert_called_once_with(revert_to_tasks)
     run_return_actions_mock.assert_called_once_with(actions)
-    deactivate_task_mock.assert_called_once_with(parent_task=revert_to_task)
+    deactivate_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
     check_delay_workflow_mock.assert_called_once_with()
 
@@ -11748,6 +11751,81 @@ def test__return_workflow_to_task__webhook_exists__send_webhook(mocker):
     deactivate_task_mock.assert_called_once_with(parent_task=revert_to_task)
     start_next_tasks_mock.assert_called_once_with()
     check_delay_workflow_mock.assert_called_once_with()
+
+
+def test__return_workflow_to_task__completed__send_webhook(mocker):
+
+    """ Workflow completed by return actions: task returned webhook
+        is sent, child tasks are not deactivated """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    create_task_returned_webhook(user=owner)
+    revert_from_task = workflow.tasks.get(number=2)
+    revert_to_task = workflow.tasks.get(number=1)
+    reset_delay_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_delay',
+    )
+    reset_task_to_pending_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_task_to_pending',
+    )
+    actions = [(mocker.Mock(), revert_to_task, {'by_condition': True})]
+    get_return_actions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_return_actions',
+        return_value=(actions, []),
+    )
+
+    def complete_workflow(*args, **kwargs):
+        workflow.status = WorkflowStatus.DONE
+
+    run_return_actions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._run_return_actions',
+        side_effect=complete_workflow,
+    )
+    deactivate_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._deactivate_task',
+    )
+    start_next_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
+    )
+    check_delay_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.check_delay_workflow',
+    )
+    webhook_send_mock = mocker.patch(
+        'src.processes.services.workflow_action'
+        '.send_task_returned_webhook.delay',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    revert_to_tasks = (revert_to_task,)
+
+    # act
+    service._return_workflow_to_task(
+        revert_from_tasks=(revert_from_task,),
+        revert_to_tasks=revert_to_tasks,
+    )
+
+    # assert
+    reset_delay_mock.assert_called_once_with(revert_from_task)
+    reset_task_to_pending_mock.assert_called_once_with(revert_from_task)
+    get_return_actions_mock.assert_called_once_with(revert_to_tasks)
+    run_return_actions_mock.assert_called_once_with(actions)
+    deactivate_task_mock.assert_not_called()
+    start_next_tasks_mock.assert_not_called()
+    check_delay_workflow_mock.assert_called_once_with()
+    webhook_send_mock.assert_called_once_with(
+        user_id=owner.id,
+        account_id=account.id,
+        payload=revert_from_task.webhook_payload(),
+    )
 
 
 def test__get_return_actions__start_action__resolve_in_return_mode(mocker):
