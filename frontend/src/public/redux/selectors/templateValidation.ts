@@ -4,4 +4,4 @@ export const getTemplateValidationErrors = (state: RootState) => state.templateV
 
 export const getTemplateValidationBatchId = (state: RootState) => state.templateValidation.batchId;
 
-export const getTemplateValidationFocusApiName = (state: RootState) => state.templateValidation.focusApiName;
+export const getTemplateValidationFocusTarget = (state: RootState) => state.templateValidation.focusTarget;

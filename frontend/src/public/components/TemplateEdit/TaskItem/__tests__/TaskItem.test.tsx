@@ -120,7 +120,7 @@ describe('TaskItem', () => {
               },
             ],
             batchId: 1,
-            focusApiName: 'task-1',
+            focusTarget: { taskUuid: 'task-uuid-1', section: null, elementApiName: 'task-1' },
           },
         }),
       );

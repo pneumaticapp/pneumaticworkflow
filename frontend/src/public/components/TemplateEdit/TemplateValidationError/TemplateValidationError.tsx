@@ -5,7 +5,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import {
   getTemplateValidationBatchId,
   getTemplateValidationErrors,
-  getTemplateValidationFocusApiName,
+  getTemplateValidationFocusTarget,
 } from '../../../redux/selectors/templateValidation';
 import { clearTemplateValidationFocus } from '../../../redux/templateValidation/slice';
 import type { ITemplateValidationErrorProps } from './types';
@@ -21,14 +21,17 @@ export function TemplateValidationError({
   const dispatch = useDispatch();
   const validationErrors = useSelector(getTemplateValidationErrors);
   const batchId = useSelector(getTemplateValidationBatchId);
-  const focusApiName = useSelector(getTemplateValidationFocusApiName);
+  const focusTarget = useSelector(getTemplateValidationFocusTarget);
   const errorRef = useRef<HTMLParagraphElement>(null);
 
   const validationError = validationErrors.find(
     ({ target }) => apiNames.includes(target.elementApiName) && (section === undefined || target.section === section),
   );
   const isFocused =
-    shouldScrollOnFocus && Boolean(validationError) && validationError?.target.elementApiName === focusApiName;
+    shouldScrollOnFocus &&
+    Boolean(validationError) &&
+    validationError?.target.elementApiName === focusTarget?.elementApiName &&
+    validationError?.target.section === focusTarget?.section;
 
   useEffect(() => {
     if (!isFocused) return;

@@ -21,7 +21,7 @@ export interface ITemplateValidationError {
 export interface ITemplateValidationStore {
   errors: ITemplateValidationError[];
   batchId: number;
-  focusApiName: string | null;
+  focusTarget: ITemplateValidationErrorTarget | null;
 }
 
 export interface ITemplateValidationCollection {

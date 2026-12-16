@@ -70,7 +70,7 @@ jest.mock('react-redux', () => {
     templateValidation: {
       errors: [],
       batchId: 0,
-      focusApiName: null,
+      focusTarget: null,
     },
   };
 

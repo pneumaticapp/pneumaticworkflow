@@ -54,7 +54,7 @@ describe('TemplateGraphEditorView', () => {
         templateValidation: {
           errors: [],
           batchId: 0,
-          focusApiName: null,
+          focusTarget: null,
         },
       }),
     );

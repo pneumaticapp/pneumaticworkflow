@@ -12,7 +12,7 @@ import { ETemplateStatus } from '../../../../redux/template/types';
 jest.mock('../../../../redux/selectors/templateValidation', () => ({
   getTemplateValidationErrors: () => [],
   getTemplateValidationBatchId: () => 0,
-  getTemplateValidationFocusApiName: () => null,
+  getTemplateValidationFocusTarget: () => null,
 }));
 
 jest.mock('../../../../redux/selectors/fieldsets', () => ({

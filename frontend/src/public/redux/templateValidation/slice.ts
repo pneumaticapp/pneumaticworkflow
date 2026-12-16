@@ -6,13 +6,13 @@ import type { ITemplateValidationError, ITemplateValidationStore } from './types
 
 const clearErrors = (state: ITemplateValidationStore) => {
   state.errors = [];
-  state.focusApiName = null;
+  state.focusTarget = null;
 };
 
 export const initialState: ITemplateValidationStore = {
   errors: [],
   batchId: 0,
-  focusApiName: null,
+  focusTarget: null,
 };
 
 const templateValidationSlice = createSlice({
@@ -22,14 +22,14 @@ const templateValidationSlice = createSlice({
     setTemplateValidationErrors: (state, action: PayloadAction<ITemplateValidationError[]>) => {
       state.errors = action.payload;
       state.batchId += 1;
-      state.focusApiName = action.payload[0]?.target.elementApiName ?? null;
+      state.focusTarget = action.payload[0]?.target ?? null;
     },
     removeTemplateValidationErrors: (state, action: PayloadAction<string[]>) => {
       state.errors = state.errors.filter(({ apiName }) => !action.payload.includes(apiName));
     },
     clearTemplateValidationErrors: clearErrors,
     clearTemplateValidationFocus: (state) => {
-      state.focusApiName = null;
+      state.focusTarget = null;
     },
   },
   extraReducers: (builder) => {

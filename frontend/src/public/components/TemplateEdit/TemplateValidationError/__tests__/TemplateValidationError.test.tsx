@@ -20,7 +20,7 @@ const makeError = (overrides: Partial<ITemplateValidationError> = {}): ITemplate
 const mockValidationErrors = (errors: ITemplateValidationError[], batchId = 1) => {
   (useSelector as jest.Mock).mockImplementation((selector) =>
     selector({
-      templateValidation: { errors, batchId, focusApiName: errors[0]?.target.elementApiName ?? null },
+      templateValidation: { errors, batchId, focusTarget: errors[0]?.target ?? null },
     }),
   );
 };
@@ -86,6 +86,26 @@ describe('TemplateValidationError', () => {
 
     rerender(<TemplateValidationError apiNames={['task-1']} section={ETaskFormParts.AssignPerformers} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Value is required');
+  });
+
+  it('does not scroll a sibling section error that shares the focused elementApiName', () => {
+    const taskError = makeError({
+      apiName: 'task-1',
+      message: 'Task name is invalid',
+      target: { taskUuid: 'task-uuid', section: null, elementApiName: 'task-1' },
+    });
+    const performersError = makeError({
+      apiName: 'task-1',
+      message: 'Performers required',
+      target: { taskUuid: 'task-uuid', section: ETaskFormParts.AssignPerformers, elementApiName: 'task-1' },
+    });
+    mockValidationErrors([taskError, performersError]);
+
+    render(<TemplateValidationError apiNames={['task-1']} section={ETaskFormParts.AssignPerformers} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Performers required');
+    expect(window.HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it('renders nothing for other elements', () => {
