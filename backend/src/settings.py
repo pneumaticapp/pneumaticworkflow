@@ -367,7 +367,10 @@ class Common(Configuration):
                 'src.authentication.enums.ResetPasswordStatus.CHOICES'
             ),
         },
-        'SERVERS': [{'url': '/', 'description': 'Pneumatic Core API Server'}],
+        'SERVERS': [{
+            'url': BACKEND_URL.rstrip('/'),
+            'description': 'Pneumatic Core API Server',
+        }],
         'TAGS': [
             {
                 'name': 'Accounts',
