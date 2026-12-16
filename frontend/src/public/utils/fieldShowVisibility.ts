@@ -23,6 +23,44 @@ const getDayTimestamp = (rawValue: TExtraFieldValue | undefined, timezone?: stri
   return parsedDate.isValid() ? Date.UTC(parsedDate.year(), parsedDate.month(), parsedDate.date()) / 1000 : null;
 };
 
+const parseFieldNumber = (rawValue: TExtraFieldValue | undefined): number | null => {
+  if (rawValue == null || rawValue === '' || Array.isArray(rawValue)) {
+    return null;
+  }
+
+  const parsedNumber = Number(rawValue);
+  return Number.isFinite(parsedNumber) ? parsedNumber : null;
+};
+
+const compareNumericValues = (
+  operator: EFieldRuleOperator,
+  fieldValue: number | null,
+  expectedValue: number | null,
+): boolean => {
+  switch (operator) {
+    case EFieldRuleOperator.Exist:
+    case EFieldRuleOperator.NotExist:
+      return operator === EFieldRuleOperator.Exist ? fieldValue !== null : fieldValue === null;
+
+    case EFieldRuleOperator.Equal:
+    case EFieldRuleOperator.NotEqual: {
+      const isEqual = fieldValue !== null && fieldValue === expectedValue;
+      return operator === EFieldRuleOperator.Equal ? isEqual : !isEqual;
+    }
+
+    case EFieldRuleOperator.GreaterThan:
+    case EFieldRuleOperator.LessThan:
+      return (
+        fieldValue !== null &&
+        expectedValue !== null &&
+        (operator === EFieldRuleOperator.GreaterThan ? fieldValue > expectedValue : fieldValue < expectedValue)
+      );
+
+    default:
+      return false;
+  }
+};
+
 export const checkDependentFieldValue = (
   dependentField: IExtraField,
   operator: EFieldRuleOperator,
@@ -30,53 +68,39 @@ export const checkDependentFieldValue = (
   valueType?: EFieldRuleValueType | null,
   timezone?: string,
 ): boolean => {
-  if (dependentField.type === EExtraFieldType.User) {
-    switch (operator) {
-      case EFieldRuleOperator.Exist:
-      case EFieldRuleOperator.NotExist: {
-        const hasValue = Boolean(dependentField.userId || dependentField.groupId);
-        return operator === EFieldRuleOperator.Exist ? hasValue : !hasValue;
+  switch (dependentField.type) {
+    case EExtraFieldType.User: {
+      switch (operator) {
+        case EFieldRuleOperator.Exist:
+        case EFieldRuleOperator.NotExist: {
+          const hasValue = Boolean(dependentField.userId || dependentField.groupId);
+          return operator === EFieldRuleOperator.Exist ? hasValue : !hasValue;
+        }
+
+        case EFieldRuleOperator.Equal:
+        case EFieldRuleOperator.NotEqual: {
+          const selectedId = valueType === EFieldRuleValueType.Group ? dependentField.groupId : dependentField.userId;
+          const isEqual = Boolean(selectedId) && String(selectedId) === expectedValue;
+          return operator === EFieldRuleOperator.Equal ? isEqual : !isEqual;
+        }
+
+        default:
+          return false;
       }
-
-      case EFieldRuleOperator.Equal:
-      case EFieldRuleOperator.NotEqual: {
-        const selectedId = valueType === EFieldRuleValueType.Group ? dependentField.groupId : dependentField.userId;
-        const isEqual = Boolean(selectedId) && String(selectedId) === expectedValue;
-        return operator === EFieldRuleOperator.Equal ? isEqual : !isEqual;
-      }
-
-      default:
-        return false;
-    }
-  }
-
-  if (dependentField.type === EExtraFieldType.Date) {
-    const fieldTimestamp = getDayTimestamp(dependentField.value, timezone);
-    if (operator === EFieldRuleOperator.Exist || operator === EFieldRuleOperator.NotExist) {
-      return operator === EFieldRuleOperator.Exist ? fieldTimestamp !== null : fieldTimestamp === null;
     }
 
-    const expectedTimestamp = getDayTimestamp(expectedValue, timezone);
-    switch (operator) {
-      case EFieldRuleOperator.Equal:
-      case EFieldRuleOperator.NotEqual: {
-        const isEqual = fieldTimestamp !== null && fieldTimestamp === expectedTimestamp;
-        return operator === EFieldRuleOperator.Equal ? isEqual : !isEqual;
-      }
+    case EExtraFieldType.Date:
+      return compareNumericValues(
+        operator,
+        getDayTimestamp(dependentField.value, timezone),
+        getDayTimestamp(expectedValue, timezone),
+      );
 
-      case EFieldRuleOperator.GreaterThan:
-      case EFieldRuleOperator.LessThan:
-        return (
-          fieldTimestamp !== null &&
-          expectedTimestamp !== null &&
-          (operator === EFieldRuleOperator.GreaterThan
-            ? fieldTimestamp > expectedTimestamp
-            : fieldTimestamp < expectedTimestamp)
-        );
+    case EExtraFieldType.Number:
+      return compareNumericValues(operator, parseFieldNumber(dependentField.value), parseFieldNumber(expectedValue));
 
-      default:
-        return false;
-    }
+    default:
+      break;
   }
 
   const { value, attachments } = dependentField;

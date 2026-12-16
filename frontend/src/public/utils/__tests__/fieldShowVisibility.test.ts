@@ -638,3 +638,55 @@ describe('getVisibleFieldsByShowRules: date calendar day shift by user timezone'
     expect(newYorkVisibility.visibleFields.map((field) => field.apiName)).toEqual(['event-date', 'ny-evening-note']);
   });
 });
+
+describe('checkDependentFieldValue: number show rules', () => {
+  it('compares numbers numerically for equal operator and does not treat empty field as zero', () => {
+    const trailingZeroField = makeExtraField({ type: EExtraFieldType.Number, value: '10.0' });
+    const fractionField = makeExtraField({ type: EExtraFieldType.Number, value: '0.5' });
+    const zeroNumberField = makeExtraField({ type: EExtraFieldType.Number, value: 0 });
+    const emptyField = makeExtraField({ type: EExtraFieldType.Number, value: '' });
+    const minusOnlyField = makeExtraField({ type: EExtraFieldType.Number, value: '-' });
+
+    expect(checkDependentFieldValue(trailingZeroField, EFieldRuleOperator.Equal, '10')).toBe(true);
+    expect(checkDependentFieldValue(fractionField, EFieldRuleOperator.Equal, '.5')).toBe(true);
+    expect(checkDependentFieldValue(zeroNumberField, EFieldRuleOperator.Equal, '0')).toBe(true);
+    expect(checkDependentFieldValue(emptyField, EFieldRuleOperator.Equal, '0')).toBe(false);
+    expect(checkDependentFieldValue(minusOnlyField, EFieldRuleOperator.Equal, '0')).toBe(false);
+  });
+
+  it('returns expected result for not_equal operator on numerically equal, different, and empty values', () => {
+    const trailingZeroField = makeExtraField({ type: EExtraFieldType.Number, value: '10.00' });
+    const differentField = makeExtraField({ type: EExtraFieldType.Number, value: '10.5' });
+    const emptyField = makeExtraField({ type: EExtraFieldType.Number, value: '' });
+    const minusOnlyField = makeExtraField({ type: EExtraFieldType.Number, value: '-' });
+
+    expect(checkDependentFieldValue(trailingZeroField, EFieldRuleOperator.NotEqual, '10')).toBe(false);
+    expect(checkDependentFieldValue(differentField, EFieldRuleOperator.NotEqual, '10')).toBe(true);
+    expect(checkDependentFieldValue(emptyField, EFieldRuleOperator.NotEqual, '0')).toBe(true);
+    expect(checkDependentFieldValue(minusOnlyField, EFieldRuleOperator.NotEqual, '10')).toBe(true);
+  });
+
+  it('treats 0 as present and rejects empty or incomplete minus for exist and not_exist operators', () => {
+    const zeroNumberField = makeExtraField({ type: EExtraFieldType.Number, value: 0 });
+    const zeroStringField = makeExtraField({ type: EExtraFieldType.Number, value: '0' });
+    const emptyField = makeExtraField({ type: EExtraFieldType.Number, value: '' });
+    const nullField = makeExtraField({ type: EExtraFieldType.Number, value: null });
+    const minusOnlyField = makeExtraField({ type: EExtraFieldType.Number, value: '-' });
+
+    expect(checkDependentFieldValue(zeroNumberField, EFieldRuleOperator.Exist, '')).toBe(true);
+    expect(checkDependentFieldValue(zeroNumberField, EFieldRuleOperator.NotExist, '')).toBe(false);
+    expect(checkDependentFieldValue(zeroStringField, EFieldRuleOperator.Exist, '')).toBe(true);
+
+    [emptyField, nullField, minusOnlyField].forEach((invalidField) => {
+      expect(checkDependentFieldValue(invalidField, EFieldRuleOperator.Exist, '')).toBe(false);
+      expect(checkDependentFieldValue(invalidField, EFieldRuleOperator.NotExist, '')).toBe(true);
+    });
+  });
+
+  it('returns false for unsupported contain and not_contain operators on a number field', () => {
+    const validNumberField = makeExtraField({ type: EExtraFieldType.Number, value: '100' });
+
+    expect(checkDependentFieldValue(validNumberField, EFieldRuleOperator.Contain, '10')).toBe(false);
+    expect(checkDependentFieldValue(validNumberField, EFieldRuleOperator.NotContain, '10')).toBe(false);
+  });
+});
