@@ -198,8 +198,9 @@ function* reportTemplateSaveError(error: unknown, submittedTemplate?: ITemplateC
 
   if (
     !validationError ||
+    !currentValidationError ||
     (submittedTemplate && submittedTemplate.id !== editingTemplate.id) ||
-    currentValidationError?.entitySnapshot !== validationError.entitySnapshot
+    currentValidationError.entitySnapshot !== validationError.entitySnapshot
   ) {
     NotificationManager.notifyApiError(error, {
       title: 'template.save-failed',
@@ -213,11 +214,12 @@ function* reportTemplateSaveError(error: unknown, submittedTemplate?: ITemplateC
   const existingErrors: ITemplateValidationError[] = yield select(getTemplateValidationErrors);
   const preservedErrors = existingErrors.filter(
     (item) =>
-      (item.apiName !== validationError.apiName || item.target.section !== validationError.target.section) &&
+      (item.apiName !== currentValidationError.apiName ||
+        item.target.section !== currentValidationError.target.section) &&
       isValidationErrorCurrent(editingTemplate, item),
   );
 
-  yield put(setTemplateValidationErrors([validationError, ...preservedErrors]));
+  yield put(setTemplateValidationErrors([currentValidationError, ...preservedErrors]));
 }
 
 function* syncTemplateValidationErrors(savedTemplate: ITemplateClient, isSavedAsActive: boolean) {

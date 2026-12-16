@@ -185,6 +185,24 @@ describe('fetchSaveTemplate validation errors', () => {
     ]);
   });
 
+  it('uses the current editing template taskUuid when the same template was reloaded in flight', async () => {
+    const submittedTask = makeTemplateTaskClient({ uuid: 'submitted-uuid', apiName: 'task-1', name: 'Step 1' });
+    const reloadedTask = { ...submittedTask, uuid: 'reloaded-uuid' };
+
+    const dispatched = await runSave(makeTemplate({ isActive: true, tasks: [submittedTask] }), [], {
+      editedTemplate: makeTemplate({ isActive: false, tasks: [reloadedTask] }),
+      error: apiError('task-1'),
+    });
+
+    const stored = dispatched.find((action) => action.type === setTemplateValidationErrors.type);
+    expect(stored?.payload).toEqual([
+      expect.objectContaining({
+        apiName: 'task-1',
+        target: { taskUuid: 'reloaded-uuid', section: null, elementApiName: 'task-1' },
+      }),
+    ]);
+  });
+
   it('shows the toast instead of an inline error when the element was corrected during the request', async () => {
     const correctedTemplate = makeTemplate({
       kickoff: makeKickoffClient({ fields: [{ ...kickoffField, isRequired: true }] }),
