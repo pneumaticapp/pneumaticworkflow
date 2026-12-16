@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import classnames from 'classnames';
 import { useIntl } from 'react-intl';
+import { useSelector } from 'react-redux';
 import type { IExtraField, IRuntimeKickoffClient } from '../../types/template';
 import type { IFieldsetRuntime } from '../../types/fieldset';
 import { EInputNameBackgroundColor } from '../../types/workflow';
@@ -9,6 +10,7 @@ import { IntlMessages } from '../IntlMessages';
 import { checkExtraFieldsAreValid } from '../WorkflowEditPopup/utils/areKickoffFieldsValid';
 import { Loader } from '../UI/Loader';
 import { autoFocusFirstField } from '../../utils/autoFocusFirstField';
+import { getTimezone } from '../../redux/selectors/authUser';
 import { getVisibleFieldsByShowRules } from '../../utils/fieldShowVisibility';
 import { MergedOutputList } from '../MergedOutputList';
 
@@ -38,12 +40,13 @@ export function EditKickoff({
   onCancel,
 }: IEditKickoffProps) {
   const { formatMessage } = useIntl();
+  const timezone = useSelector(getTimezone);
   const wrapperRef = useRef<HTMLFormElement>(null);
   const hasKickoffContent = Boolean(kickoff && (isArrayWithItems(kickoff.fields) || isArrayWithItems(fieldsets)));
 
   const { visibleFields, visibleFieldsets } = useMemo(
-    () => getVisibleFieldsByShowRules(kickoff?.fields || [], fieldsets),
-    [kickoff?.fields, fieldsets],
+    () => getVisibleFieldsByShowRules(kickoff?.fields || [], fieldsets, timezone),
+    [kickoff?.fields, fieldsets, timezone],
   );
 
   useEffect(() => {

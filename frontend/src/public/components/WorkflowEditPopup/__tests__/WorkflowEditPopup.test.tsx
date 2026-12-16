@@ -5,7 +5,7 @@ import { IntlProvider } from 'react-intl';
 import { enMessages } from '../../../lang/locales/en_US';
 
 import { WorkflowEditPopup } from '../WorkflowEditPopup';
-import { IExtraField } from '../../../types/template';
+import { EExtraFieldType, IExtraField } from '../../../types/template';
 import { IFieldsetRuntime, EFieldRuleOperator, EFieldRuleType } from '../../../types/fieldset';
 import { makeExtraField } from '../../../__stubs__/fields.factory';
 import {
@@ -603,6 +603,52 @@ describe('WorkflowEditPopup', () => {
       });
 
       expect(startButton).toBeEnabled();
+    });
+
+    it('applies user timezone when evaluating date show rules across midnight', () => {
+      const dateField = makeExtraField({
+        apiName: 'start-date',
+        type: EExtraFieldType.Date,
+        value: 1718416800,
+      });
+      const showRuleset = makeFieldRuleSet({
+        type: EFieldRuleType.Show,
+        groupsOr: [
+          makeFieldRuleGroupOr({
+            groupsAnd: [
+              makeFieldRuleShowGroupAnd({
+                field: 'start-date',
+                operator: EFieldRuleOperator.Equal,
+                value: '1718380800',
+              }),
+            ],
+          }),
+        ],
+      });
+      const dependentField = makeExtraField({
+        apiName: 'date-dependent-note',
+        isHidden: true,
+        rulesets: [showRuleset],
+      });
+
+      const workflow = {
+        ...baseWorkflow,
+        kickoff: {
+          description: '',
+          fields: [dateField, dependentField],
+          fieldsets: [],
+        },
+        loadedFieldsets: [],
+      };
+
+      renderWithIntl(<WorkflowEditPopup {...baseProps} timezone="America/New_York" workflow={workflow} />);
+
+      const mergedMock = MergedOutputList as jest.Mock;
+      const lastCallProps = mergedMock.mock.calls[mergedMock.mock.calls.length - 1][0];
+      expect(lastCallProps.fields.map((field: IExtraField) => field.apiName)).toEqual([
+        'start-date',
+        'date-dependent-note',
+      ]);
     });
   });
 });

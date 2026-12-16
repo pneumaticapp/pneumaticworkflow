@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 
 import { PublicForm } from '../PublicForm';
 import { getPublicForm } from '../../../../../api/getPublicForm';
@@ -611,6 +611,54 @@ describe('PublicForm', () => {
           ],
         }),
       );
+    });
+  });
+
+  describe('date show rules with form timezone from store', () => {
+    const defaultAuthState = { authUser: { timezone: undefined } };
+    const newYorkAuthState = { authUser: { timezone: 'America/New_York' } };
+
+    afterEach(() => {
+      (useSelector as jest.Mock).mockImplementation((selector: (state: typeof defaultAuthState) => unknown) =>
+        selector(defaultAuthState),
+      );
+    });
+
+    it('shows dependent public form field when calendar day matches in form timezone', async () => {
+      (useSelector as jest.Mock).mockImplementation((selector: (state: typeof newYorkAuthState) => unknown) =>
+        selector(newYorkAuthState),
+      );
+
+      const dateShowRuleset = makeFieldRuleSet({
+        type: EFieldRuleType.Show,
+        groupsOr: [
+          makeFieldRuleGroupOr({
+            groupsAnd: [
+              makeFieldRuleShowGroupAnd({
+                field: 'public-date',
+                operator: EFieldRuleOperator.Equal,
+                value: '1718380800',
+              }),
+            ],
+          }),
+        ],
+      });
+
+      (getPublicForm as jest.Mock).mockResolvedValue(
+        makePublicFormResponse({
+          fields: [
+            makeExtraField({ apiName: 'public-date', type: EExtraFieldType.Date, value: 1718416800 }),
+            makeExtraField({ apiName: 'public-date-note', isHidden: true, rulesets: [dateShowRuleset] }),
+          ],
+        }),
+      );
+
+      render(React.createElement(PublicForm, { type: 'shared' }));
+
+      await screen.findByRole('button', { name: SUBMIT_LABEL });
+
+      const props = getLastMergedOutputListProps();
+      expect(props.fields.map((field) => field.apiName)).toEqual(['public-date', 'public-date-note']);
     });
   });
 });

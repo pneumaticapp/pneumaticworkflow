@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
+import { useSelector } from 'react-redux';
 
+import { getTimezone } from '../../redux/selectors/authUser';
 import { ETaskCardState } from '../../redux/task/types';
 import { EInputNameBackgroundColor } from '../../types/workflow';
 import { isArrayWithItems } from '../../utils/helpers';
@@ -21,9 +23,11 @@ export function TaskOutputFields({
   status,
   taskId,
 }: ITaskOutputFieldsProps) {
+  const timezone = useSelector(getTimezone);
+
   const { visibleFields: visibleOutputs, visibleFieldsets } = useMemo(
-    () => getVisibleFieldsByShowRules(outputValues, fieldsetOutputValues),
-    [outputValues, fieldsetOutputValues],
+    () => getVisibleFieldsByShowRules(outputValues, fieldsetOutputValues, timezone),
+    [outputValues, fieldsetOutputValues, timezone],
   );
 
   if (

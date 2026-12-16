@@ -513,3 +513,128 @@ describe('isFieldHidden and getVisibleFieldsByShowRules: User field show rules',
     expect(afterGroupSelect.visibleFields.map((field) => field.apiName)).toEqual(['assignee', 'for-group']);
   });
 });
+
+describe('checkDependentFieldValue: date show rules', () => {
+  it('returns true for equal operator when calendar day matches regardless of value type or time of day', () => {
+    const morningField = makeExtraField({ type: EExtraFieldType.Date, value: 1797325200 });
+    const epochField = makeExtraField({ type: EExtraFieldType.Date, value: 0 });
+
+    expect(checkDependentFieldValue(morningField, EFieldRuleOperator.Equal, '1797379199', null, 'UTC')).toBe(true);
+    expect(checkDependentFieldValue(epochField, EFieldRuleOperator.Equal, '0', null, 'UTC')).toBe(true);
+    expect(checkDependentFieldValue(morningField, EFieldRuleOperator.Equal, '1797465599', null, 'UTC')).toBe(false);
+  });
+
+  it('returns expected result for not_equal operator on matching, different, and empty dates', () => {
+    const selectedDateField = makeExtraField({ type: EExtraFieldType.Date, value: 1797325200 });
+    const emptyDateField = makeExtraField({ type: EExtraFieldType.Date, value: '' });
+
+    expect(checkDependentFieldValue(selectedDateField, EFieldRuleOperator.NotEqual, '1797379199', null, 'UTC')).toBe(
+      false,
+    );
+    expect(checkDependentFieldValue(selectedDateField, EFieldRuleOperator.NotEqual, '1797465599', null, 'UTC')).toBe(
+      true,
+    );
+    expect(checkDependentFieldValue(emptyDateField, EFieldRuleOperator.NotEqual, '1797379199', null, 'UTC')).toBe(true);
+  });
+
+  it('matches pre-populated store date strings in English and Russian locales with rule timestamp', () => {
+    const englishStoreDateField = makeExtraField({ type: EExtraFieldType.Date, value: 'Jun 15, 2024' });
+    const russianStoreDateField = makeExtraField({ type: EExtraFieldType.Date, value: 'июня 15, 2024' });
+
+    expect(checkDependentFieldValue(englishStoreDateField, EFieldRuleOperator.Equal, '1718409600', null, 'UTC')).toBe(
+      true,
+    );
+    expect(checkDependentFieldValue(russianStoreDateField, EFieldRuleOperator.Equal, '1718409600', null, 'UTC')).toBe(
+      true,
+    );
+  });
+
+  it('compares only calendar days for greater_than operator without false positives within the same day', () => {
+    const lateSameDayField = makeExtraField({ type: EExtraFieldType.Date, value: 1797379199 });
+    const nextDayField = makeExtraField({ type: EExtraFieldType.Date, value: 1797379200 });
+    const emptyDateField = makeExtraField({ type: EExtraFieldType.Date, value: '' });
+
+    expect(checkDependentFieldValue(lateSameDayField, EFieldRuleOperator.GreaterThan, '1797325200', null, 'UTC')).toBe(
+      false,
+    );
+    expect(checkDependentFieldValue(nextDayField, EFieldRuleOperator.GreaterThan, '1797379199', null, 'UTC')).toBe(
+      true,
+    );
+    expect(checkDependentFieldValue(emptyDateField, EFieldRuleOperator.GreaterThan, '1797325200', null, 'UTC')).toBe(
+      false,
+    );
+  });
+
+  it('compares only calendar days for less_than operator without false positives within the same day', () => {
+    const earlySameDayField = makeExtraField({ type: EExtraFieldType.Date, value: 1797325200 });
+    const previousDayField = makeExtraField({ type: EExtraFieldType.Date, value: 1797292799 });
+    const emptyDateField = makeExtraField({ type: EExtraFieldType.Date, value: null });
+
+    expect(checkDependentFieldValue(earlySameDayField, EFieldRuleOperator.LessThan, '1797379199', null, 'UTC')).toBe(
+      false,
+    );
+    expect(checkDependentFieldValue(previousDayField, EFieldRuleOperator.LessThan, '1797325200', null, 'UTC')).toBe(
+      true,
+    );
+    expect(checkDependentFieldValue(emptyDateField, EFieldRuleOperator.LessThan, '1797379199', null, 'UTC')).toBe(
+      false,
+    );
+  });
+
+  it('checks valid date presence for exist and not_exist operators including epoch 0 and overflow', () => {
+    const epochDateField = makeExtraField({ type: EExtraFieldType.Date, value: 0 });
+    const emptyDateField = makeExtraField({ type: EExtraFieldType.Date, value: '' });
+    const invalidStringField = makeExtraField({ type: EExtraFieldType.Date, value: 'not-a-date' });
+    const overflowNumberField = makeExtraField({ type: EExtraFieldType.Date, value: 1e20 });
+
+    expect(checkDependentFieldValue(epochDateField, EFieldRuleOperator.Exist, '', null, 'UTC')).toBe(true);
+    expect(checkDependentFieldValue(epochDateField, EFieldRuleOperator.NotExist, '', null, 'UTC')).toBe(false);
+
+    [emptyDateField, invalidStringField, overflowNumberField].forEach((invalidField) => {
+      expect(checkDependentFieldValue(invalidField, EFieldRuleOperator.Exist, '', null, 'UTC')).toBe(false);
+      expect(checkDependentFieldValue(invalidField, EFieldRuleOperator.NotExist, '', null, 'UTC')).toBe(true);
+    });
+  });
+
+  it('returns false for unsupported contain and not_contain operators on a date field', () => {
+    const validDateField = makeExtraField({ type: EExtraFieldType.Date, value: 1718409600 });
+
+    expect(checkDependentFieldValue(validDateField, EFieldRuleOperator.Contain, '2024', null, 'UTC')).toBe(false);
+    expect(checkDependentFieldValue(validDateField, EFieldRuleOperator.NotContain, '2024', null, 'UTC')).toBe(false);
+  });
+});
+
+describe('getVisibleFieldsByShowRules: date calendar day shift by user timezone', () => {
+  it('toggles dependent field visibility when timezone shifts calendar day across midnight', () => {
+    const dateShowRuleset = makeFieldRuleSet({
+      type: EFieldRuleType.Show,
+      groupsOr: [
+        makeFieldRuleGroupOr({
+          groupsAnd: [
+            makeFieldRuleShowGroupAnd({
+              field: 'event-date',
+              operator: EFieldRuleOperator.Equal,
+              value: '1718380800',
+            }),
+          ],
+        }),
+      ],
+    });
+    const dateField = makeExtraField({
+      apiName: 'event-date',
+      type: EExtraFieldType.Date,
+      value: 1718416800,
+    });
+    const dependentField = makeExtraField({
+      apiName: 'ny-evening-note',
+      isHidden: true,
+      rulesets: [dateShowRuleset],
+    });
+
+    const utcVisibility = getVisibleFieldsByShowRules([dateField, dependentField]);
+    expect(utcVisibility.visibleFields.map((field) => field.apiName)).toEqual(['event-date']);
+
+    const newYorkVisibility = getVisibleFieldsByShowRules([dateField, dependentField], [], 'America/New_York');
+    expect(newYorkVisibility.visibleFields.map((field) => field.apiName)).toEqual(['event-date', 'ny-evening-note']);
+  });
+});

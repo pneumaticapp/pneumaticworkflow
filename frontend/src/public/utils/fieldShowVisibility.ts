@@ -1,13 +1,34 @@
+import moment from 'moment-timezone';
+
 import type { IFieldRuleShowGroupAnd } from '../types/fieldset';
 import { EFieldRuleOperator, EFieldRuleType, EFieldRuleValueType } from '../types/fieldset';
-import type { IExtraField } from '../types/template';
+import type { IExtraField, TExtraFieldValue } from '../types/template';
 import { EExtraFieldType } from '../types/template';
+import { DATE_STRING_MOMENT_TEMPLATE, parseUnixSeconds } from './dateTime';
+
+const getDayTimestamp = (rawValue: TExtraFieldValue | undefined, timezone?: string): number | null => {
+  const unixSeconds = parseUnixSeconds(rawValue);
+  if (unixSeconds !== null) {
+    const zonedDate = moment.tz(unixSeconds * 1000, timezone || 'UTC');
+    return zonedDate.isValid() ? Date.UTC(zonedDate.year(), zonedDate.month(), zonedDate.date()) / 1000 : null;
+  }
+
+  if (typeof rawValue !== 'string' || rawValue === '') {
+    return null;
+  }
+
+  const englishDate = moment(rawValue, DATE_STRING_MOMENT_TEMPLATE, 'en', true);
+  const parsedDate = englishDate.isValid() ? englishDate : moment(rawValue, DATE_STRING_MOMENT_TEMPLATE, 'ru', true);
+
+  return parsedDate.isValid() ? Date.UTC(parsedDate.year(), parsedDate.month(), parsedDate.date()) / 1000 : null;
+};
 
 export const checkDependentFieldValue = (
   dependentField: IExtraField,
   operator: EFieldRuleOperator,
   expectedValue: string,
   valueType?: EFieldRuleValueType | null,
+  timezone?: string,
 ): boolean => {
   if (dependentField.type === EExtraFieldType.User) {
     switch (operator) {
@@ -23,6 +44,35 @@ export const checkDependentFieldValue = (
         const isEqual = Boolean(selectedId) && String(selectedId) === expectedValue;
         return operator === EFieldRuleOperator.Equal ? isEqual : !isEqual;
       }
+
+      default:
+        return false;
+    }
+  }
+
+  if (dependentField.type === EExtraFieldType.Date) {
+    const fieldTimestamp = getDayTimestamp(dependentField.value, timezone);
+    if (operator === EFieldRuleOperator.Exist || operator === EFieldRuleOperator.NotExist) {
+      return operator === EFieldRuleOperator.Exist ? fieldTimestamp !== null : fieldTimestamp === null;
+    }
+
+    const expectedTimestamp = getDayTimestamp(expectedValue, timezone);
+    switch (operator) {
+      case EFieldRuleOperator.Equal:
+      case EFieldRuleOperator.NotEqual: {
+        const isEqual = fieldTimestamp !== null && fieldTimestamp === expectedTimestamp;
+        return operator === EFieldRuleOperator.Equal ? isEqual : !isEqual;
+      }
+
+      case EFieldRuleOperator.GreaterThan:
+      case EFieldRuleOperator.LessThan:
+        return (
+          fieldTimestamp !== null &&
+          expectedTimestamp !== null &&
+          (operator === EFieldRuleOperator.GreaterThan
+            ? fieldTimestamp > expectedTimestamp
+            : fieldTimestamp < expectedTimestamp)
+        );
 
       default:
         return false;
@@ -65,7 +115,7 @@ export const checkDependentFieldValue = (
   }
 };
 
-export const isFieldHidden = (field: IExtraField, fieldsMap: Map<string, IExtraField>): boolean => {
+export const isFieldHidden = (field: IExtraField, fieldsMap: Map<string, IExtraField>, timezone?: string): boolean => {
   const showRulesets = field.rulesets?.filter((ruleset) => ruleset.type === EFieldRuleType.Show) ?? [];
   if (showRulesets.length === 0) {
     return Boolean(field.isHidden);
@@ -78,7 +128,13 @@ export const isFieldHidden = (field: IExtraField, fieldsMap: Map<string, IExtraF
         if (!dependentField) {
           return false;
         }
-        return checkDependentFieldValue(dependentField, groupAnd.operator, groupAnd.value, groupAnd.valueType);
+        return checkDependentFieldValue(
+          dependentField,
+          groupAnd.operator,
+          groupAnd.value,
+          groupAnd.valueType,
+          timezone,
+        );
       }),
     ),
   );
@@ -90,15 +146,20 @@ export const isFieldHidden = (field: IExtraField, fieldsMap: Map<string, IExtraF
   return true;
 };
 
-const markHiddenFields = <TField extends IExtraField>(fieldList: TField[], fieldsMap: Map<string, IExtraField>) =>
+const markHiddenFields = <TField extends IExtraField>(
+  fieldList: TField[],
+  fieldsMap: Map<string, IExtraField>,
+  timezone?: string,
+) =>
   fieldList.map((field) => ({
     ...field,
-    isHidden: isFieldHidden(field, fieldsMap),
+    isHidden: isFieldHidden(field, fieldsMap, timezone),
   }));
 
 export const updateFieldsHidden = <TField extends IExtraField, TFieldset extends { fields: TField[] }>(
   fields: TField[],
   fieldsets: TFieldset[] = [],
+  timezone?: string,
 ): {
   fields: TField[];
   fieldsets: TFieldset[];
@@ -110,10 +171,10 @@ export const updateFieldsHidden = <TField extends IExtraField, TFieldset extends
   });
 
   return {
-    fields: markHiddenFields(fields, fieldsMap),
+    fields: markHiddenFields(fields, fieldsMap, timezone),
     fieldsets: fieldsets.map((fieldset) => ({
       ...fieldset,
-      fields: markHiddenFields(fieldset.fields, fieldsMap),
+      fields: markHiddenFields(fieldset.fields, fieldsMap, timezone),
     })),
   };
 };
@@ -137,7 +198,8 @@ export const getVisibleFields = <TField extends IExtraField, TFieldset extends {
 export const getVisibleFieldsByShowRules = <TField extends IExtraField, TFieldset extends { fields: TField[] }>(
   fields: TField[],
   fieldsets: TFieldset[] = [],
+  timezone?: string,
 ) => {
-  const { fields: markedFields, fieldsets: markedFieldsets } = updateFieldsHidden(fields, fieldsets);
+  const { fields: markedFields, fieldsets: markedFieldsets } = updateFieldsHidden(fields, fieldsets, timezone);
   return getVisibleFields(markedFields, markedFieldsets);
 };

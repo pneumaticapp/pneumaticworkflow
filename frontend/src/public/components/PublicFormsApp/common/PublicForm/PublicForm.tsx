@@ -3,7 +3,7 @@ import { useIntl } from 'react-intl';
 import ReCAPTCHA from 'react-google-recaptcha';
 import { produce } from 'immer';
 import classnames from 'classnames';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 
 import { NotificationManager } from '../../../UI/Notifications';
 import type { IExtraField } from '../../../../types/template';
@@ -26,6 +26,7 @@ import { Header } from '../../../UI/Typeography/Header';
 import { getPublicFormConfig } from '../../../../utils/getConfig';
 import { RichText } from '../../../RichText';
 import { usersFetchStarted } from '../../../../redux/accounts/slice';
+import { getTimezone } from '../../../../redux/selectors/authUser';
 import type { IPublicForm, IPublicFormFieldResponse, TPublicFormType } from '../../../../types/publicForms';
 import { Copyright } from '../Copyright';
 import { FormSkeleton } from '../FormSkeleton';
@@ -58,6 +59,7 @@ const normalizeFieldsSelections = (fields: IPublicFormFieldResponse[]): IExtraFi
 export function PublicForm({ type }: IPublicFormsAppProps) {
   const { formatMessage } = useIntl();
   const dispatch = useDispatch();
+  const timezone = useSelector(getTimezone);
 
   const [formState, setFormState] = useState<EPublicFormState>(EPublicFormState.WaitingForAction);
   const [publicForm, setPublicForm] = useState<IPublicForm | null>(null);
@@ -154,8 +156,8 @@ export function PublicForm({ type }: IPublicFormsAppProps) {
   };
 
   const { visibleFields: visibleKickoffFields, visibleFieldsets } = useMemo(
-    () => getVisibleFieldsByShowRules(publicForm?.kickoff.fields || [], publicForm?.kickoff.fieldsets || []),
-    [publicForm?.kickoff.fields, publicForm?.kickoff.fieldsets],
+    () => getVisibleFieldsByShowRules(publicForm?.kickoff.fields || [], publicForm?.kickoff.fieldsets || [], timezone),
+    [publicForm?.kickoff.fields, publicForm?.kickoff.fieldsets, timezone],
   );
 
   const renderOutputFields = () => {

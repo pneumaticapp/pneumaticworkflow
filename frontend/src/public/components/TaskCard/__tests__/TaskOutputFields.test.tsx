@@ -1,8 +1,10 @@
 import * as React from 'react';
 import { render } from '@testing-library/react';
+import { useSelector } from 'react-redux';
 
 import { TaskOutputFields } from '../TaskOutputFields';
 import { ETaskCardState } from '../../../redux/task/types';
+import { EExtraFieldType } from '../../../types/template';
 import { makeExtraField } from '../../../__stubs__/fields.factory';
 import {
   makeFieldsetRuntime,
@@ -190,5 +192,66 @@ describe('TaskOutputFields: dynamic field visibility by show rules', () => {
     const mergedMock = MergedOutputList as jest.Mock;
     expect(mergedMock).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  describe('date show rules with timezone from store', () => {
+    const defaultAuthState = { authUser: { timezone: undefined } };
+    const newYorkAuthState = { authUser: { timezone: 'America/New_York' } };
+
+    afterEach(() => {
+      (useSelector as jest.Mock).mockImplementation((selector: (state: typeof defaultAuthState) => unknown) =>
+        selector(defaultAuthState),
+      );
+    });
+
+    it('shows task output field on date day boundary in performer timezone', () => {
+      (useSelector as jest.Mock).mockImplementation((selector: (state: typeof newYorkAuthState) => unknown) =>
+        selector(newYorkAuthState),
+      );
+
+      const dateField = makeExtraField({
+        apiName: 'task-date',
+        type: EExtraFieldType.Date,
+        value: 'Jun 14, 2024',
+      });
+      const showRuleset = makeFieldRuleSet({
+        type: EFieldRuleType.Show,
+        groupsOr: [
+          makeFieldRuleGroupOr({
+            groupsAnd: [
+              makeFieldRuleShowGroupAnd({
+                field: 'task-date',
+                operator: EFieldRuleOperator.Equal,
+                value: '1718416800',
+              }),
+            ],
+          }),
+        ],
+      });
+      const conditionalField = makeExtraField({
+        apiName: 'task-date-comment',
+        isHidden: true,
+        rulesets: [showRuleset],
+      });
+
+      render(
+        React.createElement(TaskOutputFields, {
+          ...baseProps,
+          outputValues: [dateField, conditionalField],
+        }),
+      );
+
+      const mergedMock = MergedOutputList as jest.Mock;
+      expect(mergedMock).toHaveBeenCalledTimes(1);
+      expect(mergedMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fields: [
+            expect.objectContaining({ apiName: 'task-date' }),
+            expect.objectContaining({ apiName: 'task-date-comment' }),
+          ],
+        }),
+        expect.anything(),
+      );
+    });
   });
 });
