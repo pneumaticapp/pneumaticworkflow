@@ -457,8 +457,9 @@ class WorkflowActionService:
             task.status = TaskStatus.PENDING
             task.save(update_fields=['status'])
             self._start_prev_tasks(task)
-            # No parent is restarted: their other branch is in progress,
-            # a pending task would be started by the next tasks
+            # No parent is restarted or set pending: their other branch
+            # is in progress, a pending task would be started
+            # by the next tasks
             if not self._get_parent_tasks(task).exclude(
                 status__in=(TaskStatus.COMPLETED, TaskStatus.SKIPPED),
             ).exists():
@@ -819,35 +820,23 @@ class WorkflowActionService:
         child_task: Task,
     ):
 
-        """ Run condition actions of the parent tasks in return mode.
+        """ Run condition actions of the parent tasks in return mode. """
 
-            A parent task is skipped if any of its descendants is still
-            active or delayed (except the tasks the workflow is returned
-            from): its other branch is in progress, so the parent
-            must not be restarted.
-
-            Example:
-            task_4 - revert from task
-            task_3 - active descendant task
-            task_2 - child_task
-            task_1 - parent task
-
-            return from task_4, task_3 is restarted,
-            then task_2 is skipped and calls this method:
-
-                     task_1 (completed)
-                     /                \\
-              task_2 (skipped)    task_3 (active)
-                     \\                /
-                  task_4 (active, returned from)
-
-            task_1 is the parent of task_2 and has the active
-            descendant task_3, so task_1 is not restarted """
-
-        self._start_target_tasks([
-            task for task in self._get_parent_tasks(child_task)
+        parent_tasks = self._get_parent_tasks(child_task)
+        return_to_tasks = [
+            task for task in parent_tasks
             if not self._active_descendant_exist(task)
-        ])
+        ]
+        actions, not_started_tasks = self._get_return_actions(
+            return_to_tasks,
+        )
+        for task in not_started_tasks:
+            if task.id in self._returned_tasks_ids:
+                continue
+            self._reset_delay(task)
+            self._reset_task_to_pending(task)
+            self._deactivate_task(parent_task=task)
+        self._run_return_actions(actions)
 
     def _start_next_tasks(
         self,
@@ -884,43 +873,53 @@ class WorkflowActionService:
                 else:
                     self.force_complete_workflow()
 
-    def _start_target_tasks(
+    def _get_return_actions(
         self,
         tasks: Iterable[Task],
-    ):
+    ) -> Tuple[List[Tuple[Callable, Task, dict]], List[Task]]:
 
-        """ Run condition actions of the tasks in return mode.
+        """ Return pair:
+            - condition actions of the tasks in return mode, ordered as
+              started tasks, skipped tasks (by condition or
+              by "_task_is_skipped"), end workflow
+            - the tasks whose start condition is not passed
 
-            The actions are computed first, then run in order:
-            started tasks, skipped tasks (by condition or
-            by "_task_is_skipped"), end workflow. The tasks
-            to start are prepared and checked for skip
-            by "_resolve_start_action" while the actions are computed.
-            Each task is processed once per return, the rest
-            is not run once the workflow is completed """
+            The tasks to start are prepared and checked for skip
+            by "_resolve_start_action" """
 
         end_actions = []
         start_actions = []
         skip_actions = []
+        not_started_tasks = []
         for task in tasks:
             action_method, by_condition = self.execute_conditions(task)
             if action_method is None:
-                continue
-            action_method, action_kwargs = self._resolve_start_action(
-                task=task,
-                action_method=action_method,
-                by_condition=by_condition,
-                is_returned=True,
-            )
-            action = (action_method, task, action_kwargs)
-            if action_method.__name__ == ConditionAction.END_WORKFLOW:
-                end_actions.append(action)
-            elif action_method.__name__ == ConditionAction.SKIP_TASK:
-                skip_actions.append(action)
+                not_started_tasks.append(task)
             else:
-                start_actions.append(action)
+                action_method, action_kwargs = self._resolve_start_action(
+                    task=task,
+                    action_method=action_method,
+                    by_condition=by_condition,
+                    is_returned=True,
+                )
+                action = (action_method, task, action_kwargs)
+                if action_method.__name__ == ConditionAction.END_WORKFLOW:
+                    end_actions.append(action)
+                elif action_method.__name__ == ConditionAction.SKIP_TASK:
+                    skip_actions.append(action)
+                else:
+                    start_actions.append(action)
+        return start_actions + skip_actions + end_actions, not_started_tasks
 
-        actions = start_actions + skip_actions + end_actions
+    def _run_return_actions(
+        self,
+        actions: Iterable[Tuple[Callable, Task, dict]],
+    ):
+
+        """ Run the actions in return mode. Each task is processed
+            once per return, the rest is not run once the workflow
+            is completed """
+
         for action_method, task, action_kwargs in actions:
             if task.id in self._returned_tasks_ids:
                 continue
@@ -1698,7 +1697,10 @@ class WorkflowActionService:
             for task in revert_from_tasks:
                 self._reset_delay(task)
                 self._reset_task_to_pending(task)
-            self._start_target_tasks(revert_to_tasks)
+
+            actions, _ = self._get_return_actions(revert_to_tasks)
+            self._run_return_actions(actions)
+
             for revert_to_task in revert_to_tasks:
                 self._deactivate_task(parent_task=revert_to_task)
 
