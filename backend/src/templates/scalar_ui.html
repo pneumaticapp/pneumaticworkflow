@@ -20,12 +20,15 @@
   </head>
   <body>
     <div id="schema-warning" role="status" hidden></div>
+    {{ file_service_url|json_script:"file-service-url" }}
     <script>
       // Core API and Files API are separate services with a schema each;
       // the page merges both schemas into one document.
       const CORE_SCHEMA_URL = '/api/schema/?format=json';
       const FILES_SCHEMA_URL = '/files/openapi.json';
-      const SCALAR_URL = 'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.81';
+      const FILES_PATH_PREFIX = '/files';
+      const fileServiceUrl = JSON.parse(document.getElementById('file-service-url').textContent);
+      const SCALAR_URL = 'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.40.0';
       const SCHEMA_REF_PREFIX = '#/components/schemas/';
       const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
@@ -142,17 +145,27 @@
           coreComponents.schemas[renames[name] || name] = schema;
         });
 
-        // Files API declares security once for the whole document.
-        Object.values(files.paths).forEach((pathItem) => {
+        const filesUrl = (fileServiceUrl || window.location.origin + FILES_PATH_PREFIX)
+          .replace(/\/+$/, '');
+        const hasFilesPrefix = filesUrl.endsWith(FILES_PATH_PREFIX);
+        const filesServer = {
+          ...files.servers?.[0],
+          url: hasFilesPrefix ? filesUrl.slice(0, -FILES_PATH_PREFIX.length) : filesUrl,
+        };
+
+        // Files paths include the public proxy prefix. Direct deployments omit it.
+        Object.entries(files.paths).forEach(([path, pathItem]) => {
           HTTP_METHODS.forEach((method) => {
             const operation = pathItem[method];
-            if (operation && !operation.security) {
+            if (!operation) return;
+            operation.servers = [filesServer];
+            if (!operation.security) {
               operation.security = files.security;
             }
           });
+          const publicPath = hasFilesPrefix ? path : path.slice(FILES_PATH_PREFIX.length);
+          core.paths[publicPath] = pathItem;
         });
-
-        Object.assign(core.paths, files.paths);
         coreComponents.securitySchemes = {
           ...files.components.securitySchemes,
           ...coreComponents.securitySchemes,
