@@ -37,29 +37,29 @@
 
 .usage-banner .usage-banner__row .usage-banner__dropdown .usage-banner__option {
   display: block !important;
-
-  @mixin text-truncate;
+  padding: 0 !important;
 }
 
 /* stylelint-enable declaration-no-important, selector-max-compound-selectors, selector-max-specificity */
 
-.usage-banner__option-tooltip {
-  a {
-    display: block;
-    width: 100%;
-
-    @mixin text-truncate;
-  }
-}
-
 .usage-banner__link {
+  display: block;
+  width: 100%;
+  padding: 0.6rem 1.2rem;
   color: var(--pneumatic-color-link-dark);
   text-decoration: none;
   transition: color 0.1s ease-in-out;
 
-  &:hover {
+  &:hover,
+  &:focus-visible {
     color: var(--pneumatic-color-link-hover);
   }
+}
+
+.usage-banner__link-text {
+  @mixin text-truncate;
+
+  display: block;
 }
 
 .usage-banner__tooltip-content {
