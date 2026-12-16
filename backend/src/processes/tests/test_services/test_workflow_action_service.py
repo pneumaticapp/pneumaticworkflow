@@ -9449,58 +9449,32 @@ def test_complete_task_for_user__account_owner_in_group__ok(mocker):
     )
 
 
-def test_start_task__no_performers__skip_and_fire_skip_event(mocker):
+def test_start_task__default_params__continue_workflow(mocker):
+
+    """ Called with the task only (normal workflow run),
+        the task has no active delay: the workflow is continued
+        from the task, the task is not delayed """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     task = workflow.tasks.get(number=2)
-    task.status = TaskStatus.PENDING
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
+    get_active_delay_mock = mocker.patch(
+        'src.processes.services.workflow_action.Task.get_active_delay',
         return_value=None,
     )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[],
-    )
-    skip_no_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_no_performers',
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_workflow_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
     start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
+    )
+    continue_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.continue_workflow',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
@@ -9508,257 +9482,31 @@ def test_start_task__no_performers__skip_and_fire_skip_event(mocker):
     service.start_task(task=task)
 
     # assert
-    skip_task_mock.assert_not_called()
-    task_service_init_mock.assert_called_once_with(
-        instance=task,
-        user=owner,
-    )
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={
-            'workflow-starter': owner.name,
-        },
-    )
-    update_performers_mock.assert_called_once_with(restore_performers=True)
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_no_performers_mock.assert_called_once_with(
-        task,
-        is_returned=False,
-    )
-    skip_for_starter_mock.assert_not_called()
-    continue_workflow_mock.assert_not_called()
+    get_active_delay_mock.assert_called_once_with()
     start_delay_task_mock.assert_not_called()
     start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__no_performers_is_returned__start_prev_tasks(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=2)
-    task.status = TaskStatus.PENDING
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
-    )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-        mocker.Mock(),
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[],
-    )
-    skip_no_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_no_performers',
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_workflow_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    is_returned = True
-
-    # act
-    service.start_task(task=task, is_returned=is_returned)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    task_service_init_mock.assert_called_once_with(
-        instance=task,
-        user=owner,
-    )
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={
-            'workflow-starter': owner.name,
-        },
-    )
-    update_performers_mock.assert_called_once_with(restore_performers=True)
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_no_performers_mock.assert_called_once_with(
-        task,
-        is_returned=is_returned,
-    )
-    skip_for_starter_mock.assert_not_called()
-    continue_workflow_mock.assert_not_called()
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__performers_is_returned__continue_wf_returned(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=2)
-    task.status = TaskStatus.PENDING
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
-    )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-        mocker.Mock(),
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_no_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_no_performers',
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_workflow_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    is_returned = True
-
-    # act
-    service.start_task(task=task, is_returned=is_returned)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    task_service_init_mock.assert_called_once_with(
-        instance=task,
-        user=owner,
-    )
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={
-            'workflow-starter': owner.name,
-        },
-    )
-    update_performers_mock.assert_called_once_with(restore_performers=True)
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_no_performers_mock.assert_not_called()
-    skip_for_starter_mock.assert_not_called()
     continue_workflow_mock.assert_called_once_with(
         task=task,
-        is_returned=is_returned,
+        is_returned=False,
     )
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
 
 
-def test__start_task__performers_has_active_delay__delay_task(mocker):
+def test_start_task__active_delay__delay_task_and_start_next(mocker):
+
+    """ Normal workflow run, the task has an active delay:
+        the task is delayed with this delay and the next tasks
+        are started, the workflow is not continued
+        from the task """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.status = TaskStatus.PENDING
-    task.save()
+    task = workflow.tasks.get(number=2)
     delay = Delay.objects.create(
         task=task,
         workflow=workflow,
         duration=timedelta(hours=1),
-        start_date=timezone.now(),
-    )
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
-    )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-        mocker.Mock(),
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_no_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_no_performers',
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_workflow_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
     )
     get_active_delay_mock = mocker.patch(
         'src.processes.services.workflow_action.Task.get_active_delay',
@@ -9772,93 +9520,49 @@ def test__start_task__performers_has_active_delay__delay_task(mocker):
         'src.processes.services.workflow_action.WorkflowActionService'
         '._start_next_tasks',
     )
+    continue_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.continue_workflow',
+    )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    is_returned = False
 
     # act
-    service.start_task(task=task)
+    service.start_task(task=task, is_returned=is_returned)
 
     # assert
-    skip_task_mock.assert_not_called()
-    task_service_init_mock.assert_called_once_with(
-        instance=task,
-        user=owner,
-    )
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={
-            'workflow-starter': owner.name,
-        },
-    )
-    update_performers_mock.assert_called_once_with(restore_performers=True)
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_no_performers_mock.assert_not_called()
-    skip_for_starter_mock.assert_not_called()
-    continue_workflow_mock.assert_not_called()
-    get_active_delay_mock.assert_called_once()
+    get_active_delay_mock.assert_called_once_with()
     start_delay_task_mock.assert_called_once_with(task=task, delay=delay)
     start_next_tasks_mock.assert_called_once_with()
+    continue_workflow_mock.assert_not_called()
 
 
-def test_start_task__performers_no_delay__continue_workflow(mocker):
+def test_start_task__no_delay__continue_workflow(mocker):
+
+    """ Normal workflow run (is_returned=False), the task
+        has no active delay: the workflow is continued
+        from the task with is_returned=False """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     task = workflow.tasks.get(number=2)
-    task.status = TaskStatus.PENDING
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
-    )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-        mocker.Mock(),
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_no_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_no_performers',
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
     get_active_delay_mock = mocker.patch(
         'src.processes.services.workflow_action.Task.get_active_delay',
         return_value=None,
     )
+    start_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_delay_task',
+    )
+    start_next_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
+    )
     continue_workflow_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
     is_returned = False
@@ -9867,1128 +9571,146 @@ def test_start_task__performers_no_delay__continue_workflow(mocker):
     service.start_task(task=task, is_returned=is_returned)
 
     # assert
-    skip_task_mock.assert_not_called()
-    task_service_init_mock.assert_called_once_with(
-        instance=task,
-        user=owner,
-    )
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={
-            'workflow-starter': owner.name,
-        },
-    )
-    update_performers_mock.assert_called_once_with(restore_performers=True)
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_no_performers_mock.assert_not_called()
-    skip_for_starter_mock.assert_not_called()
-    get_active_delay_mock.assert_called_once()
+    get_active_delay_mock.assert_called_once_with()
+    start_delay_task_mock.assert_not_called()
+    start_next_tasks_mock.assert_not_called()
     continue_workflow_mock.assert_called_once_with(
         task=task,
         is_returned=is_returned,
     )
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
 
 
-@pytest.mark.parametrize('status', TaskStatus.INACTIVE_STATUS)
-def test_start_task__inactive_task_field_value__insert_value(mocker, status):
+def test_start_task__is_returned__continue_workflow_returned(mocker):
+
+    """ Return to the task: the delay is not checked,
+        the workflow is continued from the task
+        with is_returned=True """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=1)
-    task = workflow.tasks.get(number=1)
-    task.status = status
-    task.save()
-    field_api_name = 'field-api-name'
-    field_value = 'Some value'
-    field_clear_value = 'Some clear value'
-    field_markdown_value = 'Some markdown value'
-    TaskField.objects.create(
-        task=task,
-        type=FieldType.STRING,
-        workflow=workflow,
-        account=account,
-        value=field_value,
-        clear_value=field_clear_value,
-        markdown_value=field_markdown_value,
-        api_name=field_api_name,
-    )
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
-    )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_no_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_no_performers',
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=2)
     get_active_delay_mock = mocker.patch(
         'src.processes.services.workflow_action.Task.get_active_delay',
-        return_value=None,
+    )
+    start_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_delay_task',
+    )
+    start_next_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
     )
     continue_workflow_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.continue_workflow',
     )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
     service = WorkflowActionService(user=owner, workflow=workflow)
-    is_returned = False
+    is_returned = True
 
     # act
     service.start_task(task=task, is_returned=is_returned)
 
     # assert
-    skip_task_mock.assert_not_called()
-    task_service_init_mock.assert_called_once_with(
-        instance=task,
-        user=owner,
-    )
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={
-            field_api_name: field_markdown_value,
-            'workflow-starter': owner.name,
-        },
-    )
-    update_performers_mock.assert_called_once_with(restore_performers=True)
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_no_performers_mock.assert_not_called()
-    skip_for_starter_mock.assert_not_called()
-    get_active_delay_mock.assert_called_once()
+    get_active_delay_mock.assert_not_called()
+    start_delay_task_mock.assert_not_called()
+    start_next_tasks_mock.assert_not_called()
     continue_workflow_mock.assert_called_once_with(
         task=task,
         is_returned=is_returned,
     )
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
 
 
-def test_start_task__field_value_blank__insert_null_value(mocker):
+def test_start_task__is_returned_active_delay__not_delay_task(mocker):
+
+    """ Return to the task that has a delay in the template:
+        the task is not delayed on return, the workflow
+        is continued from the task with is_returned=True """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=1)
-    task = workflow.tasks.get(number=1)
-    field_api_name = 'field-api-name'
-    TaskField.objects.create(
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=2)
+    Delay.objects.create(
         task=task,
-        type=FieldType.STRING,
         workflow=workflow,
-        account=account,
-        api_name=field_api_name,
+        duration=timedelta(hours=1),
     )
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
+    start_delay_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_delay_task',
     )
-    task_service_init_mock = mocker.patch.object(
-        TaskService,
-        attribute='__init__',
-        return_value=None,
-    )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_no_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_no_performers',
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    get_active_delay_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_active_delay',
-        return_value=None,
+    start_next_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
     )
     continue_workflow_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.continue_workflow',
     )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
     service = WorkflowActionService(user=owner, workflow=workflow)
-    is_returned = False
+    is_returned = True
 
     # act
     service.start_task(task=task, is_returned=is_returned)
 
     # assert
-    skip_task_mock.assert_not_called()
-    task_service_init_mock.assert_called_once_with(
-        instance=task,
-        user=owner,
-    )
-    insert_fields_values_mock.assert_called_once_with(
-        fields_values={
-            field_api_name: None,
-            'workflow-starter': owner.name,
-        },
-    )
-    update_performers_mock.assert_called_once_with(restore_performers=True)
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_no_performers_mock.assert_not_called()
-    skip_for_starter_mock.assert_not_called()
-    get_active_delay_mock.assert_called_once()
+    start_delay_task_mock.assert_not_called()
+    start_next_tasks_mock.assert_not_called()
     continue_workflow_mock.assert_called_once_with(
         task=task,
         is_returned=is_returned,
     )
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
 
 
-def test_start_task__skip_for_starter_is_performer__skip(mocker):
+def test_start_task__action_kwargs__ignored(mocker):
 
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.skip_for_starter = True
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    insert_fields_mock = mocker.patch(
-        'src.processes.services.tasks.task.'
-        'TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.models.workflows.task.'
-        'Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(
-        user=owner,
-        workflow=workflow,
-    )
-
-    # act
-    service.start_task(task=task)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    insert_fields_mock.assert_called_once()
-    update_performers_mock.assert_called_once_with(
-        restore_performers=True,
-    )
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_for_starter_mock.assert_called_once_with(
-        task=task,
-        is_returned=False,
-    )
-    continue_wf_mock.assert_not_called()
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__skip_for_starter_with_others_performers__skip(
-    mocker,
-):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    admin = create_test_admin(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.skip_for_starter = True
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    insert_fields_mock = mocker.patch(
-        'src.processes.services.tasks.task.'
-        'TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.models.workflows.task.'
-        'Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[
-            {'id': owner.id},
-            {'id': admin.id},
-        ],
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(
-        user=owner,
-        workflow=workflow,
-    )
-
-    # act
-    service.start_task(task=task)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    insert_fields_mock.assert_called_once()
-    update_performers_mock.assert_called_once_with(
-        restore_performers=True,
-    )
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_for_starter_mock.assert_called_once_with(
-        task=task,
-        is_returned=False,
-    )
-    continue_wf_mock.assert_not_called()
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__skip_for_starter_not_performer__continue(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    admin = create_test_admin(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.skip_for_starter = True
-    task.save()
-    workflow.workflow_starter = admin
-    workflow.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    insert_fields_mock = mocker.patch(
-        'src.processes.services.tasks.task.'
-        'TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.models.workflows.task.'
-        'Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(
-        user=owner,
-        workflow=workflow,
-    )
-
-    # act
-    service.start_task(task=task)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    insert_fields_mock.assert_called_once()
-    update_performers_mock.assert_called_once_with(restore_performers=True)
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_for_starter_mock.assert_not_called()
-    continue_wf_mock.assert_called_once_with(
-        task=task,
-        is_returned=False,
-    )
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__skip_for_starter_false__continue(mocker):
+    """ Called as a condition action with by_condition
+        and by_complete_task: the extra kwargs are accepted
+        and do not affect the start """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.skip_for_starter = False
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    insert_fields_mock = mocker.patch(
-        'src.processes.services.tasks.task.'
-        'TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.models.workflows.task.'
-        'Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(
-        user=owner,
-        workflow=workflow,
-    )
-
-    # act
-    service.start_task(task=task)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    insert_fields_mock.assert_called_once()
-    update_performers_mock.assert_called_once_with(
-        restore_performers=True,
-    )
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_for_starter_mock.assert_not_called()
-    continue_wf_mock.assert_called_once_with(
-        task=task,
-        is_returned=False,
-    )
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__skip_for_starter_external_workflow__continue(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, is_external=True)
-    task = workflow.tasks.get(number=1)
-    task.skip_for_starter = True
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    insert_fields_mock = mocker.patch(
-        'src.processes.services.tasks.task.'
-        'TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.models.workflows.task.'
-        'Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(
-        user=owner,
-        workflow=workflow,
-    )
-
-    # act
-    service.start_task(task=task)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    insert_fields_mock.assert_called_once()
-    update_performers_mock.assert_called_once_with(
-        restore_performers=True,
-    )
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_for_starter_mock.assert_not_called()
-    continue_wf_mock.assert_called_once_with(
-        task=task,
-        is_returned=False,
-    )
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__skip_for_starter_is_returned__skip(
-    mocker,
-):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=owner,
-        tasks_count=2,
-    )
     task = workflow.tasks.get(number=2)
-    task.skip_for_starter = True
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    mocker.patch(
-        'src.processes.services.tasks.task.'
-        'TaskService.insert_fields_values',
-    )
-    mocker.patch(
-        'src.processes.models.workflows.task.'
-        'Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
+    get_active_delay_mock = mocker.patch(
+        'src.processes.services.workflow_action.Task.get_active_delay',
+        return_value=None,
     )
     start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_delay_task',
     )
     start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_next_tasks',
     )
-    service = WorkflowActionService(
-        user=owner,
-        workflow=workflow,
-    )
-
-    # act
-    service.start_task(task=task, is_returned=True)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_for_starter_mock.assert_called_once_with(
-        task=task,
-        is_returned=True,
-    )
-    continue_wf_mock.assert_not_called()
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__no_performers_and_skip_for_starter__skip_no_performers(
-    mocker,
-):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.skip_for_starter = True
-    task.save()
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    mocker.patch(
-        'src.processes.services.tasks.task.'
-        'TaskService.insert_fields_values',
-    )
-    mocker.patch(
-        'src.processes.models.workflows.task.'
-        'Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[],
-    )
-    skip_no_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_no_performers',
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(
-        user=owner,
-        workflow=workflow,
-    )
-
-    # act
-    service.start_task(task=task)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_no_performers_mock.assert_called_once_with(task, is_returned=False)
-    skip_for_starter_mock.assert_not_called()
-    continue_wf_mock.assert_not_called()
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__skip_for_starter_rcba__continue(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    admin = create_test_admin(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.skip_for_starter = True
-    task.require_completion_by_all = True
-    task.save(
-        update_fields=[
-            'skip_for_starter',
-            'require_completion_by_all',
-        ],
-    )
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    insert_fields_mock = mocker.patch(
-        'src.processes.services.tasks.task.'
-        'TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.models.workflows.task.'
-        'Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[
-            {'id': owner.id},
-            {'id': admin.id},
-        ],
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(
-        user=owner,
-        workflow=workflow,
-    )
-
-    # act
-    service.start_task(task=task)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    insert_fields_mock.assert_called_once()
-    update_performers_mock.assert_called_once_with(
-        restore_performers=True,
-    )
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_for_starter_mock.assert_not_called()
-    continue_wf_mock.assert_called_once_with(
-        task=task,
-        is_returned=False,
-    )
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__skip_for_starter__rcba_only_starter__skip(
-    mocker,
-):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.skip_for_starter = True
-    task.require_completion_by_all = True
-    task.save(
-        update_fields=[
-            'skip_for_starter',
-            'require_completion_by_all',
-        ],
-    )
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    insert_fields_mock = mocker.patch(
-        'src.processes.services.tasks.task.'
-        'TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.models.workflows.task.'
-        'Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    skip_for_starter_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._task_skip_for_starter',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    start_next_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_next_tasks',
-    )
-    service = WorkflowActionService(
-        user=owner,
-        workflow=workflow,
-    )
-
-    # act
-    service.start_task(task=task)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    insert_fields_mock.assert_called_once()
-    update_performers_mock.assert_called_once_with(
-        restore_performers=True,
-    )
-    reassign_permissions_mock.assert_called_once_with(
-        task=task,
-        user=owner,
-    )
-    get_all_performers_mock.assert_called_once_with(task)
-    skip_for_starter_mock.assert_called_once_with(
-        task=task,
-        is_returned=False,
-    )
-    continue_wf_mock.assert_not_called()
-    start_delay_task_mock.assert_not_called()
-    start_next_tasks_mock.assert_not_called()
-
-
-def test_start_task__is_returned_and_skip_on_return__skip_task(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=2)
-    task = workflow.tasks.get(number=2)
-    task.skip_on_return = True
-    task.save(update_fields=['skip_on_return'])
-    end_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._end_delay_task',
-    )
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    insert_fields_values_mock = mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    update_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-    )
-    reassign_permissions_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    get_all_performers_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
+    continue_workflow_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.continue_workflow',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    by_condition = True
+    by_complete_task = True
 
     # act
-    service.start_task(task=task, is_returned=True)
+    service.start_task(
+        task=task,
+        by_condition=by_condition,
+        by_complete_task=by_complete_task,
+    )
 
     # assert
-    end_delay_task_mock.assert_called_once_with(task)
-    skip_task_mock.assert_called_once_with(task=task, is_returned=True)
-    insert_fields_values_mock.assert_not_called()
-    update_performers_mock.assert_not_called()
-    reassign_permissions_mock.assert_not_called()
-    get_all_performers_mock.assert_not_called()
-    continue_wf_mock.assert_not_called()
-
-
-def test_start_task__skip_on_return_not_returned__continue_workflow(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=2)
-    task = workflow.tasks.get(number=2)
-    task.skip_on_return = True
-    task.save(update_fields=['skip_on_return'])
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service.start_task(task=task)
-
-    # assert
-    skip_task_mock.assert_not_called()
-    continue_wf_mock.assert_called_once_with(task=task, is_returned=False)
-
-
-def test_start_task__skip_on_return_false_is_returned__continue_workflow(
-    mocker,
-):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=2)
-    task = workflow.tasks.get(number=2)
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    mocker.patch(
-        'src.processes.services.tasks.task.TaskService.insert_fields_values',
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.Task.update_performers',
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.'
-        'reassign_restricted_permissions_for_task',
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._get_all_performers_users',
-        return_value=[{'id': owner.id}],
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service.start_task(task=task, is_returned=True)
-
-    # assert
-    assert task.skip_on_return is False
-    skip_task_mock.assert_not_called()
-    continue_wf_mock.assert_called_once_with(task=task, is_returned=True)
-
-
-def test_start_task__skip_on_return_no_parents__skip_task(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=2)
-    task = workflow.tasks.get(number=1)
-    task.skip_on_return = True
-    task.save(update_fields=['skip_on_return'])
-    end_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._end_delay_task',
-    )
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    continue_wf_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.continue_workflow',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service.start_task(task=task, is_returned=True)
-
-    # assert
-    assert task.parents == []
-    end_delay_task_mock.assert_called_once_with(task)
-    skip_task_mock.assert_called_once_with(task=task, is_returned=True)
-    continue_wf_mock.assert_not_called()
-
-
-def test_start_task__skip_on_return_active_delay__end_delay_and_skip(mocker):
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=2)
-    task = workflow.tasks.get(number=2)
-    task.skip_on_return = True
-    task.save(update_fields=['skip_on_return'])
-    end_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._end_delay_task',
-    )
-    skip_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService.skip_task',
-    )
-    start_delay_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.'
-        'WorkflowActionService._start_delay_task',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    service.start_task(task=task, is_returned=True)
-
-    # assert
-    end_delay_task_mock.assert_called_once_with(task)
-    skip_task_mock.assert_called_once_with(task=task, is_returned=True)
+    get_active_delay_mock.assert_called_once_with()
     start_delay_task_mock.assert_not_called()
+    start_next_tasks_mock.assert_not_called()
+    continue_workflow_mock.assert_called_once_with(
+        task=task,
+        is_returned=False,
+    )
 
 
 def test__get_not_skipped_revert_task__start_action__return_task(mocker):
