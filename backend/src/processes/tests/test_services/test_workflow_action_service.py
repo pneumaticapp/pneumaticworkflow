@@ -11539,32 +11539,56 @@ def test__return_workflow_to_task__webhook_exists__send_webhook(mocker):
 
 def test__start_target_tasks__action_method__call_with_is_returned(mocker):
 
+    """ One target task with a condition action: the action
+        is resolved in return mode and the resolved action is run
+        with is_returned=True and its kwargs, the task is marked
+        as returned """
+
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     task = workflow.tasks.get(number=1)
-    start_task_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
-    execute_mock = mocker.patch(
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    by_condition = True
+    execute_conditions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
-        return_value=(start_task_mock, True),
+        return_value=(action_method, by_condition),
+    )
+    start_task_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+        return_value=(start_task_mock, {'by_condition': by_condition}),
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    tasks = (task,)
 
     # act
-    service._start_target_tasks((task,))
+    service._start_target_tasks(tasks)
 
     # assert
-    execute_mock.assert_called_once_with(task)
+    execute_conditions_mock.assert_called_once_with(task)
+    resolve_start_action_mock.assert_called_once_with(
+        task=task,
+        action_method=action_method,
+        by_condition=by_condition,
+        is_returned=True,
+    )
     start_task_mock.assert_called_once_with(
         task=task,
         is_returned=True,
-        by_condition=True,
+        by_condition=by_condition,
     )
+    assert service._returned_tasks_ids == {task.id}
 
 
 def test__start_target_tasks__action_method_none__skip_task(mocker):
+
+    """ Two target tasks, conditions of task 1 give no action:
+        task 1 is not resolved and not run, the action of task 2
+        is resolved and run """
 
     # arrange
     account = create_test_account()
@@ -11572,36 +11596,57 @@ def test__start_target_tasks__action_method_none__skip_task(mocker):
     workflow = create_test_workflow(user=owner)
     task_1 = workflow.tasks.get(number=1)
     task_2 = workflow.tasks.get(number=2)
-    start_task_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
-    execute_mock = mocker.patch(
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    by_condition = False
+    execute_conditions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
         side_effect=[
             (None, False),
-            (start_task_mock, False),
+            (action_method, by_condition),
         ],
     )
+    start_task_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+        return_value=(start_task_mock, {'by_condition': by_condition}),
+    )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    tasks = (task_1, task_2)
 
     # act
-    service._start_target_tasks((task_1, task_2))
+    service._start_target_tasks(tasks)
 
     # assert
-    assert execute_mock.call_count == 2
-    execute_mock.assert_has_calls(
+    assert execute_conditions_mock.call_count == 2
+    execute_conditions_mock.assert_has_calls(
         [
             mocker.call(task_1),
             mocker.call(task_2),
         ],
+        any_order=True,
+    )
+    resolve_start_action_mock.assert_called_once_with(
+        task=task_2,
+        action_method=action_method,
+        by_condition=by_condition,
+        is_returned=True,
     )
     start_task_mock.assert_called_once_with(
         task=task_2,
         is_returned=True,
-        by_condition=False,
+        by_condition=by_condition,
     )
+    assert service._returned_tasks_ids == {task_2.id}
 
 
 def test__start_target_tasks__actions__call_in_order(mocker):
+
+    """ Target tasks resolve to end workflow (task 1),
+        skip task (task 2) and start task (task 3): the actions
+        are run in order start, skip, end regardless
+        of the targets order """
 
     # arrange
     account = create_test_account()
@@ -11623,7 +11668,7 @@ def test__start_target_tasks__actions__call_in_order(mocker):
         __name__=ConditionAction.START_TASK,
         side_effect=action_mock,
     )
-    mocker.patch(
+    execute_conditions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
         side_effect=[
@@ -11632,12 +11677,24 @@ def test__start_target_tasks__actions__call_in_order(mocker):
             (start_task_mock, False),
         ],
     )
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+        side_effect=[
+            (end_process_mock, {'by_condition': True}),
+            (skip_task_mock, {'by_condition': True}),
+            (start_task_mock, {'by_condition': False}),
+        ],
+    )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    tasks = (task_1, task_2, task_3)
 
     # act
-    service._start_target_tasks((task_1, task_2, task_3))
+    service._start_target_tasks(tasks)
 
     # assert
+    assert execute_conditions_mock.call_count == 3
+    assert resolve_start_action_mock.call_count == 3
     start_task_mock.assert_called_once_with(
         task=task_3,
         is_returned=True,
@@ -11653,14 +11710,125 @@ def test__start_target_tasks__actions__call_in_order(mocker):
         is_returned=True,
         by_condition=True,
     )
-    assert action_mock.call_args_list == [
-        mocker.call(task=task_3, is_returned=True, by_condition=False),
-        mocker.call(task=task_2, is_returned=True, by_condition=True),
-        mocker.call(task=task_1, is_returned=True, by_condition=True),
-    ]
+    assert action_mock.call_count == 3
+    assert action_mock.mock_calls[0] == mocker.call(
+        task=task_3,
+        is_returned=True,
+        by_condition=False,
+    )
+    assert action_mock.mock_calls[1] == mocker.call(
+        task=task_2,
+        is_returned=True,
+        by_condition=True,
+    )
+    assert action_mock.mock_calls[2] == mocker.call(
+        task=task_1,
+        is_returned=True,
+        by_condition=True,
+    )
+
+
+def test__start_target_tasks__start_resolved_to_skip__run_after_start(
+    mocker,
+):
+
+    """ Both target tasks have the start action, task 1 must be
+        skipped (e.g. "skip on return") and is resolved
+        to skip task: the start of task 2 runs first, then task 1
+        is skipped with the kwargs from the resolving """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(action_method, True),
+    )
+    action_mock = mocker.Mock()
+    skip_task_mock = mocker.Mock(
+        __name__=ConditionAction.SKIP_TASK,
+        side_effect=action_mock,
+    )
+    start_task_mock = mocker.Mock(
+        __name__=ConditionAction.START_TASK,
+        side_effect=action_mock,
+    )
+    skip_kwargs = {
+        'by_condition': False,
+        'performers': True,
+        'task_prepared': True,
+    }
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+        side_effect=[
+            (skip_task_mock, skip_kwargs),
+            (start_task_mock, {'by_condition': True}),
+        ],
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    tasks = (task_1, task_2)
+
+    # act
+    service._start_target_tasks(tasks)
+
+    # assert
+    assert execute_conditions_mock.call_count == 2
+    assert resolve_start_action_mock.call_count == 2
+    resolve_start_action_mock.assert_has_calls(
+        [
+            mocker.call(
+                task=task_1,
+                action_method=action_method,
+                by_condition=True,
+                is_returned=True,
+            ),
+            mocker.call(
+                task=task_2,
+                action_method=action_method,
+                by_condition=True,
+                is_returned=True,
+            ),
+        ],
+        any_order=True,
+    )
+    start_task_mock.assert_called_once_with(
+        task=task_2,
+        is_returned=True,
+        by_condition=True,
+    )
+    skip_task_mock.assert_called_once_with(
+        task=task_1,
+        is_returned=True,
+        by_condition=False,
+        performers=True,
+        task_prepared=True,
+    )
+    assert action_mock.call_count == 2
+    assert action_mock.mock_calls[0] == mocker.call(
+        task=task_2,
+        is_returned=True,
+        by_condition=True,
+    )
+    assert action_mock.mock_calls[1] == mocker.call(
+        task=task_1,
+        is_returned=True,
+        by_condition=False,
+        performers=True,
+        task_prepared=True,
+    )
 
 
 def test__start_target_tasks__workflow_completed__skip_next_actions(mocker):
+
+    """ The workflow is completed after the first action
+        (e.g. end workflow): the actions of the rest target tasks
+        are not run and the tasks are not marked as returned """
 
     # arrange
     account = create_test_account()
@@ -11670,31 +11838,45 @@ def test__start_target_tasks__workflow_completed__skip_next_actions(mocker):
     workflow.save(update_fields=['status'])
     task_1 = workflow.tasks.get(number=1)
     task_2 = workflow.tasks.get(number=2)
-    start_task_1_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
-    start_task_2_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
-    mocker.patch(
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
+        return_value=(action_method, False),
+    )
+    start_task_1_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
+    start_task_2_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
         side_effect=[
-            (start_task_1_mock, False),
-            (start_task_2_mock, False),
+            (start_task_1_mock, {'by_condition': False}),
+            (start_task_2_mock, {'by_condition': False}),
         ],
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    tasks = (task_1, task_2)
 
     # act
-    service._start_target_tasks((task_1, task_2))
+    service._start_target_tasks(tasks)
 
     # assert
+    assert execute_conditions_mock.call_count == 2
+    assert resolve_start_action_mock.call_count == 2
     start_task_1_mock.assert_called_once_with(
         task=task_1,
         is_returned=True,
         by_condition=False,
     )
     start_task_2_mock.assert_not_called()
+    assert service._returned_tasks_ids == {task_1.id}
 
 
 def test__start_target_tasks__task_already_returned__skip(mocker):
+
+    """ Task 1 is already processed in the current return:
+        its action is not run again, the action of task 2 is run
+        and both tasks are marked as returned """
 
     # arrange
     account = create_test_account()
@@ -11702,23 +11884,32 @@ def test__start_target_tasks__task_already_returned__skip(mocker):
     workflow = create_test_workflow(user=owner)
     task_1 = workflow.tasks.get(number=1)
     task_2 = workflow.tasks.get(number=2)
-    start_task_1_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
-    start_task_2_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
-    mocker.patch(
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
+        return_value=(action_method, False),
+    )
+    start_task_1_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
+    start_task_2_mock = mocker.Mock(__name__=ConditionAction.START_TASK)
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
         side_effect=[
-            (start_task_1_mock, False),
-            (start_task_2_mock, False),
+            (start_task_1_mock, {'by_condition': False}),
+            (start_task_2_mock, {'by_condition': False}),
         ],
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
     service._returned_tasks_ids = {task_1.id}
+    tasks = (task_1, task_2)
 
     # act
-    service._start_target_tasks((task_1, task_2))
+    service._start_target_tasks(tasks)
 
     # assert
+    assert execute_conditions_mock.call_count == 2
+    assert resolve_start_action_mock.call_count == 2
     start_task_1_mock.assert_not_called()
     start_task_2_mock.assert_called_once_with(
         task=task_2,
@@ -11730,6 +11921,10 @@ def test__start_target_tasks__task_already_returned__skip(mocker):
 
 def test__start_target_tasks__action_called__add_to_returned_tasks(mocker):
 
+    """ The task is marked as returned before its action runs,
+        so nested calls during the action do not process it
+        again """
+
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
@@ -11737,22 +11932,36 @@ def test__start_target_tasks__action_called__add_to_returned_tasks(mocker):
     task = workflow.tasks.get(number=1)
     service = WorkflowActionService(user=owner, workflow=workflow)
     returned_tasks_ids_on_call = []
+    action_method = mocker.Mock(__name__=ConditionAction.START_TASK)
+    execute_conditions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '.execute_conditions',
+        return_value=(action_method, False),
+    )
     start_task_mock = mocker.Mock(
         __name__=ConditionAction.START_TASK,
         side_effect=lambda **kwargs: returned_tasks_ids_on_call.append(
             set(service._returned_tasks_ids),
         ),
     )
-    mocker.patch(
+    resolve_start_action_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(start_task_mock, False),
+        '._resolve_start_action',
+        return_value=(start_task_mock, {'by_condition': False}),
     )
+    tasks = (task,)
 
     # act
-    service._start_target_tasks((task,))
+    service._start_target_tasks(tasks)
 
     # assert
+    execute_conditions_mock.assert_called_once_with(task)
+    resolve_start_action_mock.assert_called_once_with(
+        task=task,
+        action_method=action_method,
+        by_condition=False,
+        is_returned=True,
+    )
     start_task_mock.assert_called_once_with(
         task=task,
         is_returned=True,
@@ -11766,22 +11975,32 @@ def test__start_target_tasks__action_method_none__not_add_to_returned_tasks(
     mocker,
 ):
 
+    """ Conditions of the target task give no action:
+        the task is not resolved and not marked as returned """
+
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     task = workflow.tasks.get(number=1)
-    mocker.patch(
+    execute_conditions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '.execute_conditions',
         return_value=(None, False),
     )
+    resolve_start_action_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._resolve_start_action',
+    )
     service = WorkflowActionService(user=owner, workflow=workflow)
+    tasks = (task,)
 
     # act
-    service._start_target_tasks((task,))
+    service._start_target_tasks(tasks)
 
     # assert
+    execute_conditions_mock.assert_called_once_with(task)
+    resolve_start_action_mock.assert_not_called()
     assert service._returned_tasks_ids == set()
 
 
