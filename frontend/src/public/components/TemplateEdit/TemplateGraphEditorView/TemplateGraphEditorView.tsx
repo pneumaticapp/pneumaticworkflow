@@ -3,7 +3,10 @@ import { useSelector } from 'react-redux';
 
 import type { ITemplateClient } from '../../../types/template';
 import type { TUserListItem } from '../../../types/user';
-import { getTemplateValidationBatchId, getTemplateValidationErrors } from '../../../redux/selectors/templateValidation';
+import {
+  getTemplateValidationBatchId,
+  getTemplateValidationFocusTarget,
+} from '../../../redux/selectors/templateValidation';
 import type { ITemplateEditorController } from '../types';
 import { KickoffReduxContainer } from '../KickoffRedux';
 import { WorkflowTaskFormContainer } from '../TaskForm';
@@ -26,7 +29,7 @@ export function TemplateGraphEditorView({
   controller,
   selectTask,
 }: ITemplateGraphEditorViewProps) {
-  const validationErrors = useSelector(getTemplateValidationErrors);
+  const validationFocusTarget = useSelector(getTemplateValidationFocusTarget);
   const validationBatchId = useSelector(getTemplateValidationBatchId);
   const handledValidationBatchIdRef = useRef<number | null>(null);
   const [isOpenedByValidation, setIsOpenedByValidation] = useState(false);
@@ -38,24 +41,22 @@ export function TemplateGraphEditorView({
   const isEditorOpen = selectedTaskApiName !== null;
 
   useEffect(() => {
-    if (handledValidationBatchIdRef.current === validationBatchId) return;
-    const firstError = validationErrors[0];
-    if (!firstError) return;
+    if (!validationFocusTarget || handledValidationBatchIdRef.current === validationBatchId) return;
 
     handledValidationBatchIdRef.current = validationBatchId;
 
-    if (firstError.target.taskUuid === null) {
+    if (validationFocusTarget.taskUuid === null) {
       setIsOpenedByValidation(false);
       selectTask(KICKOFF_NODE_ID);
       return;
     }
 
-    const targetTask = controller.sortedTasks.find((task) => task.uuid === firstError.target.taskUuid);
+    const targetTask = controller.sortedTasks.find((task) => task.uuid === validationFocusTarget.taskUuid);
     if (!targetTask) return;
 
     setIsOpenedByValidation(true);
     selectTask(targetTask.apiName);
-  }, [controller.sortedTasks, selectTask, validationBatchId, validationErrors]);
+  }, [controller.sortedTasks, selectTask, validationBatchId, validationFocusTarget]);
 
   const handleTaskEdit = useCallback(
     (taskApiName: string): void => {
@@ -117,6 +118,7 @@ export function TemplateGraphEditorView({
           ) : (
             selectedTask && (
               <WorkflowTaskFormContainer
+                key={selectedTask.uuid}
                 task={selectedTask}
                 users={users}
                 scrollTarget={null}

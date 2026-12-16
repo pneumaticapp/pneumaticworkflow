@@ -169,4 +169,22 @@ describe('useValidationErrorSections', () => {
 
     expect(container).toHaveTextContent(`${ETaskFormParts.AssignPerformers}:1,${ETaskFormParts.CheckIf}:1`);
   });
+
+  it('isolates section batch ids when taskUuid changes', () => {
+    function SectionBatchProbe({ taskUuid }: { taskUuid: string }) {
+      const { getSectionBatchId } = useValidationErrorSections(taskUuid);
+
+      return <>{getSectionBatchId(ETaskFormParts.CheckIf)}</>;
+    }
+
+    mockValidationErrors(
+      [makeError({ target: { taskUuid: 'task-1', section: ETaskFormParts.CheckIf, elementApiName: 'predicate-1' } })],
+      3,
+    );
+    const { container, rerender } = render(<SectionBatchProbe taskUuid="task-1" />);
+    expect(container).toHaveTextContent('3');
+
+    rerender(<SectionBatchProbe taskUuid="task-2" />);
+    expect(container).toHaveTextContent('0');
+  });
 });

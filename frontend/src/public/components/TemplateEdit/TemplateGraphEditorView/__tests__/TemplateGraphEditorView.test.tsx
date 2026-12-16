@@ -8,17 +8,37 @@ import { KICKOFF_NODE_ID } from '../../TemplateGraphEditor/utils/templateToGraph
 import {
   getTemplateValidationBatchId,
   getTemplateValidationErrors,
+  getTemplateValidationFocusTarget,
 } from '../../../../redux/selectors/templateValidation';
+import { WorkflowTaskFormContainer } from '../../TaskForm';
 import type { ITemplateEditorController } from '../../types';
 import { TemplateGraphEditorView } from '../TemplateGraphEditorView';
 
 jest.mock('../../TemplateGraphEditor', () => ({
-  TemplateGraphEditor: ({ onTaskDelete }: { onTaskDelete(apiName: string): void }) => (
-    <button type="button" onClick={() => onTaskDelete('task-linear')}>
-      Delete graph task
-    </button>
+  TemplateGraphEditor: ({
+    onTaskDelete,
+    onTaskEdit,
+  }: {
+    onTaskDelete(apiName: string): void;
+    onTaskEdit(apiName: string): void;
+  }) => (
+    <>
+      <button type="button" onClick={() => onTaskDelete('task-linear')}>
+        Delete graph task
+      </button>
+      <button type="button" onClick={() => onTaskEdit('task-linear')}>
+        Edit graph task
+      </button>
+    </>
   ),
-  GraphTaskEditorPanel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  GraphTaskEditorPanel: ({ children, onClose }: { children: React.ReactNode; onClose(): void }) => (
+    <div>
+      <button type="button" onClick={onClose}>
+        Close panel
+      </button>
+      {children}
+    </div>
+  ),
 }));
 
 jest.mock('../../KickoffRedux', () => ({
@@ -26,7 +46,7 @@ jest.mock('../../KickoffRedux', () => ({
 }));
 
 jest.mock('../../TaskForm', () => ({
-  WorkflowTaskFormContainer: () => null,
+  WorkflowTaskFormContainer: jest.fn(() => null),
 }));
 
 const createController = (): ITemplateEditorController => ({
@@ -49,6 +69,7 @@ const createController = (): ITemplateEditorController => ({
 
 describe('TemplateGraphEditorView', () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     (useSelector as jest.Mock).mockImplementation((selector: (state: unknown) => unknown) =>
       selector({
         templateValidation: {
@@ -97,7 +118,95 @@ describe('TemplateGraphEditorView', () => {
     expect(controller.removeTask).not.toHaveBeenCalled();
   });
 
-  it('should open the target task panel when a task validation error arrives', () => {
+  it('should open the target task panel with isOpenedByValidation, reset on manual edit, and re-open on a new batch', () => {
+    const controller = createController();
+    const targetTask = controller.sortedTasks[0];
+    const selectTask = jest.fn();
+    const target = { taskUuid: targetTask.uuid, section: null, elementApiName: targetTask.apiName };
+    const error = {
+      apiName: targetTask.apiName,
+      message: 'validation.task-performers-empty',
+      target,
+      entitySnapshot: '{}',
+    };
+    const mockBatch = (batchId: number, focusTarget: typeof target | null) => {
+      (useSelector as jest.Mock).mockImplementation((selector: unknown) => {
+        if (selector === getTemplateValidationErrors) return [error];
+        if (selector === getTemplateValidationBatchId) return batchId;
+        if (selector === getTemplateValidationFocusTarget) return focusTarget;
+        return undefined;
+      });
+    };
+
+    mockBatch(1, target);
+    const { rerender } = render(
+      <TemplateGraphEditorView
+        template={GRAPH_SHOWCASE_TEMPLATE}
+        users={[]}
+        selectedTaskApiName={null}
+        controller={controller}
+        selectTask={selectTask}
+      />,
+    );
+
+    expect(selectTask).toHaveBeenCalledWith(targetTask.apiName);
+
+    rerender(
+      <TemplateGraphEditorView
+        template={GRAPH_SHOWCASE_TEMPLATE}
+        users={[]}
+        selectedTaskApiName={targetTask.apiName}
+        controller={controller}
+        selectTask={selectTask}
+      />,
+    );
+    const formMock = WorkflowTaskFormContainer as unknown as jest.Mock;
+    expect(formMock.mock.calls[formMock.mock.calls.length - 1][0]).toMatchObject({
+      task: targetTask,
+      isOpenedByValidation: true,
+    });
+
+    userEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    expect(selectTask).toHaveBeenLastCalledWith(null);
+
+    rerender(
+      <TemplateGraphEditorView
+        template={GRAPH_SHOWCASE_TEMPLATE}
+        users={[]}
+        selectedTaskApiName={null}
+        controller={controller}
+        selectTask={selectTask}
+      />,
+    );
+    userEvent.click(screen.getByRole('button', { name: 'Edit graph task' }));
+    rerender(
+      <TemplateGraphEditorView
+        template={GRAPH_SHOWCASE_TEMPLATE}
+        users={[]}
+        selectedTaskApiName={targetTask.apiName}
+        controller={controller}
+        selectTask={selectTask}
+      />,
+    );
+    expect(formMock.mock.calls[formMock.mock.calls.length - 1][0]).toMatchObject({
+      isOpenedByValidation: false,
+    });
+
+    selectTask.mockClear();
+    mockBatch(2, target);
+    rerender(
+      <TemplateGraphEditorView
+        template={GRAPH_SHOWCASE_TEMPLATE}
+        users={[]}
+        selectedTaskApiName={null}
+        controller={controller}
+        selectTask={selectTask}
+      />,
+    );
+    expect(selectTask).toHaveBeenCalledWith(targetTask.apiName);
+  });
+
+  it('should not open the side panel when existing errors already have focusTarget cleared', () => {
     const controller = createController();
     const targetTask = controller.sortedTasks[0];
     const selectTask = jest.fn();
@@ -114,6 +223,7 @@ describe('TemplateGraphEditorView', () => {
         ];
       }
       if (selector === getTemplateValidationBatchId) return 1;
+      if (selector === getTemplateValidationFocusTarget) return null;
       return undefined;
     });
 
@@ -127,12 +237,13 @@ describe('TemplateGraphEditorView', () => {
       />,
     );
 
-    expect(selectTask).toHaveBeenCalledWith(targetTask.apiName);
+    expect(selectTask).not.toHaveBeenCalled();
   });
 
   it('should open the kickoff panel when a kickoff validation error arrives', () => {
     const controller = createController();
     const selectTask = jest.fn();
+    const target = { taskUuid: null, section: null, elementApiName: 'kickoff-field-1' };
 
     (useSelector as jest.Mock).mockImplementation((selector: unknown) => {
       if (selector === getTemplateValidationErrors) {
@@ -140,12 +251,13 @@ describe('TemplateGraphEditorView', () => {
           {
             apiName: 'kickoff-field-1',
             message: 'validation.kickoff-field-empty',
-            target: { taskUuid: null, section: null, elementApiName: 'kickoff-field-1' },
+            target,
             entitySnapshot: '{}',
           },
         ];
       }
       if (selector === getTemplateValidationBatchId) return 1;
+      if (selector === getTemplateValidationFocusTarget) return target;
       return undefined;
     });
 
