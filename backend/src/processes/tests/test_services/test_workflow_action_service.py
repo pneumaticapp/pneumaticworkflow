@@ -2600,8 +2600,8 @@ def test__start_prev_tasks__no_parents__run_no_actions(mocker):
 def test__start_prev_tasks__start_condition_not_passed__reset_parent(mocker):
 
     """ Two parent tasks, the start condition of task 2 is not passed
-        (its own ancestor is restarted): task 2 and its child tasks
-        are set pending, the action of task 1 is run """
+        (its own ancestor is restarted): task 2 is reset as not started,
+        the action of task 1 is run """
 
     # arrange
     account = create_test_account()
@@ -2626,17 +2626,9 @@ def test__start_prev_tasks__start_condition_not_passed__reset_parent(mocker):
         '._get_return_actions',
         return_value=(actions, [task_2]),
     )
-    reset_delay_mock = mocker.patch(
+    reset_not_started_task_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '._reset_delay',
-    )
-    reset_task_to_pending_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._reset_task_to_pending',
-    )
-    deactivate_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._deactivate_task',
+        '._reset_not_started_task',
     )
     run_return_actions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
@@ -2658,9 +2650,7 @@ def test__start_prev_tasks__start_condition_not_passed__reset_parent(mocker):
         any_order=True,
     )
     get_return_actions_mock.assert_called_once_with([task_1, task_2])
-    reset_delay_mock.assert_called_once_with(task_2)
-    reset_task_to_pending_mock.assert_called_once_with(task_2)
-    deactivate_task_mock.assert_called_once_with(parent_task=task_2)
+    reset_not_started_task_mock.assert_called_once_with(task_2)
     run_return_actions_mock.assert_called_once_with(actions)
 
 
@@ -2694,17 +2684,9 @@ def test__start_prev_tasks__not_started_tasks__reset_only_not_returned(
         '._get_return_actions',
         return_value=([], [task_1, task_2]),
     )
-    reset_delay_mock = mocker.patch(
+    reset_not_started_task_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '._reset_delay',
-    )
-    reset_task_to_pending_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._reset_task_to_pending',
-    )
-    deactivate_task_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._deactivate_task',
+        '._reset_not_started_task',
     )
     run_return_actions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
@@ -2727,11 +2709,85 @@ def test__start_prev_tasks__not_started_tasks__reset_only_not_returned(
         any_order=True,
     )
     get_return_actions_mock.assert_called_once_with([task_1, task_2])
-    reset_delay_mock.assert_called_once_with(task_2)
-    reset_task_to_pending_mock.assert_called_once_with(task_2)
-    deactivate_task_mock.assert_called_once_with(parent_task=task_2)
+    reset_not_started_task_mock.assert_called_once_with(task_2)
     run_return_actions_mock.assert_called_once_with([])
     assert service._returned_tasks_ids == {task_1.id}
+
+
+def test__reset_not_started_task__with_parents__start_prev_tasks(mocker):
+
+    """ The task is set pending, its child tasks are deactivated
+        and the return continues to its parent tasks """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    task = workflow.tasks.get(number=2)
+    reset_delay_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_delay',
+    )
+    reset_task_to_pending_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_task_to_pending',
+    )
+    deactivate_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._deactivate_task',
+    )
+    start_prev_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_prev_tasks',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._reset_not_started_task(task)
+
+    # assert
+    reset_delay_mock.assert_called_once_with(task)
+    reset_task_to_pending_mock.assert_called_once_with(task)
+    deactivate_task_mock.assert_called_once_with(parent_task=task)
+    start_prev_tasks_mock.assert_called_once_with(task)
+
+
+def test__reset_not_started_task__no_parents__not_start_prev_tasks(mocker):
+
+    """ The task without parents is set pending, its child tasks
+        are deactivated, the return does not go further """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    task = workflow.tasks.get(number=1)
+    reset_delay_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_delay',
+    )
+    reset_task_to_pending_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_task_to_pending',
+    )
+    deactivate_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._deactivate_task',
+    )
+    start_prev_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._start_prev_tasks',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._reset_not_started_task(task)
+
+    # assert
+    reset_delay_mock.assert_called_once_with(task)
+    reset_task_to_pending_mock.assert_called_once_with(task)
+    deactivate_task_mock.assert_called_once_with(parent_task=task)
+    start_prev_tasks_mock.assert_not_called()
 
 
 def test__active_descendant_exist__default_revert_from_tasks_ids__true():
@@ -11485,6 +11541,10 @@ def test__return_workflow_to_task__not_running__set_running(mocker):
         '._get_return_actions',
         return_value=([], []),
     )
+    reset_not_started_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_not_started_task',
+    )
     run_return_actions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
         '._run_return_actions',
@@ -11516,6 +11576,7 @@ def test__return_workflow_to_task__not_running__set_running(mocker):
     reset_delay_mock.assert_called_once_with(revert_from_task)
     reset_task_to_pending_mock.assert_called_once_with(revert_from_task)
     get_return_actions_mock.assert_called_once_with((revert_to_task,))
+    reset_not_started_task_mock.assert_not_called()
     run_return_actions_mock.assert_called_once_with([])
     deactivate_task_mock.assert_called_once_with(parent_task=revert_to_task)
     start_next_tasks_mock.assert_called_once_with()
@@ -11551,6 +11612,10 @@ def test__return_workflow_to_task__ok(mocker):
         'src.processes.services.workflow_action.WorkflowActionService'
         '._get_return_actions',
         return_value=(actions, [task_2]),
+    )
+    reset_not_started_task_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_not_started_task',
     )
 
     def run_return_actions(return_actions):
@@ -11603,6 +11668,7 @@ def test__return_workflow_to_task__ok(mocker):
         ],
     )
     get_return_actions_mock.assert_called_once_with(revert_to_tasks)
+    reset_not_started_task_mock.assert_called_once_with(task_2)
     run_return_actions_mock.assert_called_once_with(actions)
     assert deactivate_task_mock.call_count == 2
     deactivate_task_mock.assert_has_calls(

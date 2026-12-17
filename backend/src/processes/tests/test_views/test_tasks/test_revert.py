@@ -1276,6 +1276,177 @@ def test_revert__skipped_branches_of_different_length__restart_both(
     assert task_5.status == TaskStatus.PENDING
 
 
+def test_revert__parent_condition_not_passed__start_grandparent(
+    api_client,
+):
+
+    """
+        task_1   (completed)
+          |
+        task_2   (completed, start condition: Approved=yes,
+          |       the kickoff field "Approved" is "no")
+        task_3   (completed, skip on return)
+          |
+        task_4   (active, revert from)
+
+    Return from task_4 goes back through task_3 (skip on return)
+    to task_2. The start condition of task_2 is not passed,
+    so the return goes further back to task_1:
+        task_1 - active, its start condition is passed
+        task_2 - pending, its start condition is not passed
+        task_3 - pending, skipped on return, its parent is pending
+        task_4 - pending, the workflow is returned from it
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=4,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_3.skip_on_return = True
+    task_3.save(update_fields=['skip_on_return'])
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Approved',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='no',
+        account=owner.account,
+    )
+
+    # Task 2 starts after task 1 if "yes" approved
+    task_2.conditions.all().delete()
+    condition_2 = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_2 = Rule.objects.create(condition=condition_2)
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='yes',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response_revert = api_client.post(
+        f'/v2/tasks/{task_4.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response_revert.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.ACTIVE
+
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.PENDING
+
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.PENDING
+
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.PENDING
+
+
+def test_revert__revert_to_task_condition_not_passed__start_prev_task(
+    api_client,
+):
+
+    """
+        task_1   (completed)
+          |
+        task_2   (completed, start condition: Approved=yes,
+          |       the kickoff field "Approved" is "no")
+        task_3   (active, revert from)
+
+    The start condition of task_2 is not passed,
+    so the return goes further back to task_1:
+        task_1 - active, its start condition is passed
+        task_2 - pending, its start condition is not passed
+        task_3 - pending, the workflow is returned from it
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Approved',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='no',
+        account=owner.account,
+    )
+    task_2.conditions.all().delete()
+    condition_2 = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_2 = Rule.objects.create(condition=condition_2)
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='yes',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.ACTIVE
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.PENDING
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.PENDING
+
+
 def test_revert__first_task_skip_on_return__validation_error(api_client):
 
     # arrange

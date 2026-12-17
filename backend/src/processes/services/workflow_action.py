@@ -815,6 +815,17 @@ class WorkflowActionService:
         )
         return RawSqlExecutor.exists(*query.get_sql())
 
+    def _reset_not_started_task(self, task: Task):
+
+        """ Set the task with not passed start condition pending
+            and continue the return to its parent tasks """
+
+        self._reset_delay(task)
+        self._reset_task_to_pending(task)
+        self._deactivate_task(parent_task=task)
+        if task.parents:
+            self._start_prev_tasks(task)
+
     def _start_prev_tasks(
         self,
         child_task: Task,
@@ -833,9 +844,7 @@ class WorkflowActionService:
         for task in not_started_tasks:
             if task.id in self._returned_tasks_ids:
                 continue
-            self._reset_delay(task)
-            self._reset_task_to_pending(task)
-            self._deactivate_task(parent_task=task)
+            self._reset_not_started_task(task)
         self._run_return_actions(actions)
 
     def _start_next_tasks(
@@ -1698,7 +1707,11 @@ class WorkflowActionService:
                 self._reset_delay(task)
                 self._reset_task_to_pending(task)
 
-            actions, _ = self._get_return_actions(revert_to_tasks)
+            actions, not_started_tasks = self._get_return_actions(
+                revert_to_tasks,
+            )
+            for task in not_started_tasks:
+                self._reset_not_started_task(task)
             self._run_return_actions(actions)
 
             if not self.workflow.is_completed:
