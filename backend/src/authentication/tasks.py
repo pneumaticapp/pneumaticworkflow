@@ -4,6 +4,7 @@ from typing import Union
 from celery import shared_task
 from django.conf import settings
 from slack import WebClient
+from slack.errors import SlackApiError
 
 from src.accounts.models import Account, User
 from src.authentication.enums import (
@@ -23,6 +24,7 @@ from src.authentication.services.microsoft import (
 from src.authentication.services.okta_logout import (
     OktaLogoutService,
 )
+from src.logs.events import AuditEventService
 
 
 @shared_task(ignore_result=True)
@@ -30,6 +32,8 @@ def send_new_signup_notification(account_id: int):
 
     channel = settings.SLACK_CONFIG['SIGNUP_CHANNEL']
     token = settings.SLACK_CONFIG['MARVIN_TOKEN']
+    if not token:
+        return
     account = Account.objects.by_id(account_id).first()
     if not account:
         return
@@ -46,19 +50,26 @@ def send_new_signup_notification(account_id: int):
         text = f'A new account just signed up by *{name}* / {email}'
 
     client = WebClient(token=token)
-    client.chat_postMessage(
-        channel=channel,
-        blocks=[
-            {
-                'type': 'section',
-                'text': {
-                    'type': 'mrkdwn',
-                    'text': text,
+    try:
+        client.chat_postMessage(
+            channel=channel,
+            blocks=[
+                {
+                    'type': 'section',
+                    'text': {
+                        'type': 'mrkdwn',
+                        'text': text,
+                    },
                 },
-            },
-        ],
-        text='A new account just signed up',
-    )
+            ],
+            text='A new account just signed up',
+        )
+    except SlackApiError as ex:
+        AuditEventService.slack_new_signup_failed(
+            account_id=account_id,
+            channel=channel,
+            error=ex.response.get('error'),
+        )
 
 
 @shared_task(
