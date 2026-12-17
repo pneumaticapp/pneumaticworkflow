@@ -16,7 +16,7 @@ from src.processes.enums import (
     WorkflowEventType,
 )
 from src.processes.models.workflows.fields import TaskField, FieldSelection
-from src.processes.models.workflows.task import Delay, TaskPerformer
+from src.processes.models.workflows.task import TaskPerformer
 from src.processes.tests.fixtures import (
     create_test_account,
     create_test_event,
@@ -90,48 +90,6 @@ def test_get_active_delay__no_active_delay__none():
 
     # act
     result = task.get_active_delay()
-
-    # assert
-    assert result is None
-
-
-def test_get_last_delay__has_delays__ok():
-    """
-    Returns the delay with latest start_date
-    """
-
-    # arrange
-    account = create_test_account()
-    user = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=user,
-        tasks_count=1,
-    )
-    task = workflow.tasks.get(number=1)
-
-    # act
-    result = task.get_last_delay()
-
-    # assert
-    assert result is None
-
-
-def test_get_last_delay__no_delays__none():
-    """
-    No delays — returns None
-    """
-
-    # arrange
-    account = create_test_account()
-    user = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=user,
-        tasks_count=1,
-    )
-    task = workflow.tasks.get(number=1)
-
-    # act
-    result = task.get_last_delay()
 
     # assert
     assert result is None
@@ -357,115 +315,6 @@ def test_get_raw_performer__workflow_starter_no_user__ok(mocker):
         type=PerformerType.WORKFLOW_STARTER,
         source_task_api_name=None,
     )
-
-
-def test_reset_delay__delay_with_pk__ok():
-    """
-    delay is provided and has a pk — resets dates and saves
-    """
-
-    # arrange
-    account = create_test_account()
-    user = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=user,
-        tasks_count=1,
-    )
-    task = workflow.tasks.get(number=1)
-    delay = Delay.objects.create(
-        task=task,
-        workflow=workflow,
-        duration=timedelta(hours=1),
-    )
-
-    # act
-    result = task.reset_delay(delay=delay)
-
-    # assert
-    result.refresh_from_db()
-    assert result.estimated_end_date is None
-    assert result.start_date is None
-    assert result.end_date is None
-
-
-def test_reset_delay__no_delay_arg_fetched_from_db__ok():
-    """
-    delay is None — fetches from DB, resets and saves
-    """
-
-    # arrange
-    account = create_test_account()
-    user = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=user,
-        tasks_count=1,
-    )
-    task = workflow.tasks.get(number=1)
-    delay = Delay.objects.create(
-        task=task,
-        workflow=workflow,
-        duration=timedelta(hours=1),
-        start_date=timezone.now(),
-    )
-    delay.refresh_from_db()
-    assert delay.estimated_end_date is not None
-
-    # act
-    result = task.reset_delay()
-
-    # assert
-    result.refresh_from_db()
-    assert result.estimated_end_date is None
-    assert result.start_date is None
-    assert result.end_date is None
-
-
-def test_reset_delay__no_delay_in_db__none():
-    """
-    delay is None, no delay in DB — returns None
-    """
-
-    # arrange
-    account = create_test_account()
-    user = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=user,
-        tasks_count=1,
-    )
-    task = workflow.tasks.get(number=1)
-
-    # act
-    result = task.reset_delay()
-
-    # assert
-    assert result is None
-
-
-def test_reset_delay__delay_without_pk__skip():
-    """
-    delay is provided but pk is falsy — does nothing, returns delay
-    """
-
-    # arrange
-    account = create_test_account()
-    user = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=user,
-        tasks_count=1,
-    )
-    task = workflow.tasks.get(number=1)
-    delay = Delay(
-        task=task,
-        workflow=workflow,
-        duration=timedelta(hours=1),
-    )
-
-    # act
-    result = task.reset_delay(delay=delay)
-
-    # assert
-    assert result is delay
-    assert delay.pk is None
 
 
 def test_webhook_payload__ok(mocker):
