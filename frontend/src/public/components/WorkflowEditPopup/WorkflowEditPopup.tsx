@@ -57,6 +57,7 @@ export function WorkflowEditPopup({ workflow, ...restProps }: INullableWorkflowE
 }
 
 function WorkflowEditPopupComponent({
+  timezone,
   isOpen,
   isLoading,
   workflow,
@@ -95,8 +96,8 @@ function WorkflowEditPopupComponent({
   };
 
   const { fields: updatedKickoffFields, fieldsets: updatedFieldsets } = useMemo(
-    () => updateFieldsHidden(kickoffState?.fields || [], fieldsetStates),
-    [kickoffState?.fields, fieldsetStates],
+    () => updateFieldsHidden(kickoffState?.fields || [], fieldsetStates, timezone),
+    [kickoffState?.fields, fieldsetStates, timezone],
   );
 
   const { visibleFields: visibleKickoffFields, visibleFieldsets } = getVisibleFields(

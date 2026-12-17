@@ -25,15 +25,15 @@ describe('checkDependentFieldValue: conditions for individual operators', () => 
   describe('exist and not_exist operators', () => {
     it('correctly checks string fields for presence of value', () => {
       const fieldWithValue = makeExtraField({ value: 'text' });
-      const fieldWithEmptySpaces = makeExtraField({ value: '   ' });
+      const fieldWithEmptyString = makeExtraField({ value: '' });
       const fieldWithNull = makeExtraField({ value: null });
 
       expect(checkDependentFieldValue(fieldWithValue, EFieldRuleOperator.Exist, '')).toBe(true);
-      expect(checkDependentFieldValue(fieldWithEmptySpaces, EFieldRuleOperator.Exist, '')).toBe(false);
+      expect(checkDependentFieldValue(fieldWithEmptyString, EFieldRuleOperator.Exist, '')).toBe(false);
       expect(checkDependentFieldValue(fieldWithNull, EFieldRuleOperator.Exist, '')).toBe(false);
 
       expect(checkDependentFieldValue(fieldWithValue, EFieldRuleOperator.NotExist, '')).toBe(false);
-      expect(checkDependentFieldValue(fieldWithEmptySpaces, EFieldRuleOperator.NotExist, '')).toBe(true);
+      expect(checkDependentFieldValue(fieldWithEmptyString, EFieldRuleOperator.NotExist, '')).toBe(true);
     });
 
     it('correctly checks array fields for presence of value', () => {
@@ -511,5 +511,230 @@ describe('isFieldHidden and getVisibleFieldsByShowRules: User field show rules',
     assigneeField.groupId = 1;
     const afterGroupSelect = getVisibleFieldsByShowRules([assigneeField, userDependentField, groupDependentField]);
     expect(afterGroupSelect.visibleFields.map((field) => field.apiName)).toEqual(['assignee', 'for-group']);
+  });
+});
+
+describe('checkDependentFieldValue: date show rules', () => {
+  it('returns true for equal operator when calendar day matches regardless of value type or time of day', () => {
+    const morningField = makeExtraField({ type: EExtraFieldType.Date, value: 1797325200 });
+    const epochField = makeExtraField({ type: EExtraFieldType.Date, value: 0 });
+
+    expect(checkDependentFieldValue(morningField, EFieldRuleOperator.Equal, '1797379199', null, 'UTC')).toBe(true);
+    expect(checkDependentFieldValue(epochField, EFieldRuleOperator.Equal, '0', null, 'UTC')).toBe(true);
+    expect(checkDependentFieldValue(morningField, EFieldRuleOperator.Equal, '1797465599', null, 'UTC')).toBe(false);
+  });
+
+  it('returns expected result for not_equal operator on matching, different, and empty dates', () => {
+    const selectedDateField = makeExtraField({ type: EExtraFieldType.Date, value: 1797325200 });
+    const emptyDateField = makeExtraField({ type: EExtraFieldType.Date, value: '' });
+
+    expect(checkDependentFieldValue(selectedDateField, EFieldRuleOperator.NotEqual, '1797379199', null, 'UTC')).toBe(
+      false,
+    );
+    expect(checkDependentFieldValue(selectedDateField, EFieldRuleOperator.NotEqual, '1797465599', null, 'UTC')).toBe(
+      true,
+    );
+    expect(checkDependentFieldValue(emptyDateField, EFieldRuleOperator.NotEqual, '1797379199', null, 'UTC')).toBe(true);
+  });
+
+  it('matches pre-populated store date strings in English and Russian locales with rule timestamp', () => {
+    const englishStoreDateField = makeExtraField({ type: EExtraFieldType.Date, value: 'Jun 15, 2024' });
+    const russianStoreDateField = makeExtraField({ type: EExtraFieldType.Date, value: 'июня 15, 2024' });
+
+    expect(checkDependentFieldValue(englishStoreDateField, EFieldRuleOperator.Equal, '1718409600', null, 'UTC')).toBe(
+      true,
+    );
+    expect(checkDependentFieldValue(russianStoreDateField, EFieldRuleOperator.Equal, '1718409600', null, 'UTC')).toBe(
+      true,
+    );
+  });
+
+  it('compares only calendar days for greater_than operator without false positives within the same day', () => {
+    const lateSameDayField = makeExtraField({ type: EExtraFieldType.Date, value: 1797379199 });
+    const nextDayField = makeExtraField({ type: EExtraFieldType.Date, value: 1797379200 });
+    const emptyDateField = makeExtraField({ type: EExtraFieldType.Date, value: '' });
+
+    expect(checkDependentFieldValue(lateSameDayField, EFieldRuleOperator.GreaterThan, '1797325200', null, 'UTC')).toBe(
+      false,
+    );
+    expect(checkDependentFieldValue(nextDayField, EFieldRuleOperator.GreaterThan, '1797379199', null, 'UTC')).toBe(
+      true,
+    );
+    expect(checkDependentFieldValue(emptyDateField, EFieldRuleOperator.GreaterThan, '1797325200', null, 'UTC')).toBe(
+      false,
+    );
+  });
+
+  it('compares only calendar days for less_than operator without false positives within the same day', () => {
+    const earlySameDayField = makeExtraField({ type: EExtraFieldType.Date, value: 1797325200 });
+    const previousDayField = makeExtraField({ type: EExtraFieldType.Date, value: 1797292799 });
+    const emptyDateField = makeExtraField({ type: EExtraFieldType.Date, value: null });
+
+    expect(checkDependentFieldValue(earlySameDayField, EFieldRuleOperator.LessThan, '1797379199', null, 'UTC')).toBe(
+      false,
+    );
+    expect(checkDependentFieldValue(previousDayField, EFieldRuleOperator.LessThan, '1797325200', null, 'UTC')).toBe(
+      true,
+    );
+    expect(checkDependentFieldValue(emptyDateField, EFieldRuleOperator.LessThan, '1797379199', null, 'UTC')).toBe(
+      false,
+    );
+  });
+
+  it('checks valid date presence for exist and not_exist operators including epoch 0 and overflow', () => {
+    const epochDateField = makeExtraField({ type: EExtraFieldType.Date, value: 0 });
+    const emptyDateField = makeExtraField({ type: EExtraFieldType.Date, value: '' });
+    const invalidStringField = makeExtraField({ type: EExtraFieldType.Date, value: 'not-a-date' });
+    const overflowNumberField = makeExtraField({ type: EExtraFieldType.Date, value: 1e20 });
+
+    expect(checkDependentFieldValue(epochDateField, EFieldRuleOperator.Exist, '', null, 'UTC')).toBe(true);
+    expect(checkDependentFieldValue(epochDateField, EFieldRuleOperator.NotExist, '', null, 'UTC')).toBe(false);
+
+    [emptyDateField, invalidStringField, overflowNumberField].forEach((invalidField) => {
+      expect(checkDependentFieldValue(invalidField, EFieldRuleOperator.Exist, '', null, 'UTC')).toBe(false);
+      expect(checkDependentFieldValue(invalidField, EFieldRuleOperator.NotExist, '', null, 'UTC')).toBe(true);
+    });
+  });
+
+  it('returns false for unsupported contain and not_contain operators on a date field', () => {
+    const validDateField = makeExtraField({ type: EExtraFieldType.Date, value: 1718409600 });
+
+    expect(checkDependentFieldValue(validDateField, EFieldRuleOperator.Contain, '2024', null, 'UTC')).toBe(false);
+    expect(checkDependentFieldValue(validDateField, EFieldRuleOperator.NotContain, '2024', null, 'UTC')).toBe(false);
+  });
+});
+
+describe('getVisibleFieldsByShowRules: date calendar day shift by user timezone', () => {
+  it('toggles dependent field visibility when timezone shifts calendar day across midnight', () => {
+    const dateShowRuleset = makeFieldRuleSet({
+      type: EFieldRuleType.Show,
+      groupsOr: [
+        makeFieldRuleGroupOr({
+          groupsAnd: [
+            makeFieldRuleShowGroupAnd({
+              field: 'event-date',
+              operator: EFieldRuleOperator.Equal,
+              value: '1718380800',
+            }),
+          ],
+        }),
+      ],
+    });
+    const dateField = makeExtraField({
+      apiName: 'event-date',
+      type: EExtraFieldType.Date,
+      value: 1718416800,
+    });
+    const dependentField = makeExtraField({
+      apiName: 'ny-evening-note',
+      isHidden: true,
+      rulesets: [dateShowRuleset],
+    });
+
+    const utcVisibility = getVisibleFieldsByShowRules([dateField, dependentField]);
+    expect(utcVisibility.visibleFields.map((field) => field.apiName)).toEqual(['event-date']);
+
+    const newYorkVisibility = getVisibleFieldsByShowRules([dateField, dependentField], [], 'America/New_York');
+    expect(newYorkVisibility.visibleFields.map((field) => field.apiName)).toEqual(['event-date', 'ny-evening-note']);
+  });
+});
+
+describe('checkDependentFieldValue: number show rules', () => {
+  it('compares numbers numerically for equal operator and does not treat empty field as zero', () => {
+    const trailingZeroField = makeExtraField({ type: EExtraFieldType.Number, value: '10.0' });
+    const fractionField = makeExtraField({ type: EExtraFieldType.Number, value: '0.5' });
+    const zeroNumberField = makeExtraField({ type: EExtraFieldType.Number, value: 0 });
+    const emptyField = makeExtraField({ type: EExtraFieldType.Number, value: '' });
+    const blankSpacesField = makeExtraField({ type: EExtraFieldType.Number, value: '   ' });
+    const minusOnlyField = makeExtraField({ type: EExtraFieldType.Number, value: '-' });
+
+    expect(checkDependentFieldValue(trailingZeroField, EFieldRuleOperator.Equal, '10')).toBe(true);
+    expect(checkDependentFieldValue(fractionField, EFieldRuleOperator.Equal, '.5')).toBe(true);
+    expect(checkDependentFieldValue(zeroNumberField, EFieldRuleOperator.Equal, '0')).toBe(true);
+    expect(checkDependentFieldValue(emptyField, EFieldRuleOperator.Equal, '0')).toBe(false);
+    expect(checkDependentFieldValue(blankSpacesField, EFieldRuleOperator.Equal, '0')).toBe(false);
+    expect(checkDependentFieldValue(minusOnlyField, EFieldRuleOperator.Equal, '0')).toBe(false);
+  });
+
+  it('returns expected result for not_equal operator on numerically equal, different, and empty values', () => {
+    const trailingZeroField = makeExtraField({ type: EExtraFieldType.Number, value: '10.00' });
+    const differentField = makeExtraField({ type: EExtraFieldType.Number, value: '10.5' });
+    const emptyField = makeExtraField({ type: EExtraFieldType.Number, value: '' });
+    const minusOnlyField = makeExtraField({ type: EExtraFieldType.Number, value: '-' });
+
+    expect(checkDependentFieldValue(trailingZeroField, EFieldRuleOperator.NotEqual, '10')).toBe(false);
+    expect(checkDependentFieldValue(differentField, EFieldRuleOperator.NotEqual, '10')).toBe(true);
+    expect(checkDependentFieldValue(emptyField, EFieldRuleOperator.NotEqual, '0')).toBe(true);
+    expect(checkDependentFieldValue(emptyField, EFieldRuleOperator.NotEqual, '')).toBe(false);
+    expect(checkDependentFieldValue(minusOnlyField, EFieldRuleOperator.NotEqual, '10')).toBe(true);
+  });
+
+  it('treats 0 as present and rejects empty or incomplete minus for exist and not_exist operators', () => {
+    const zeroNumberField = makeExtraField({ type: EExtraFieldType.Number, value: 0 });
+    const zeroStringField = makeExtraField({ type: EExtraFieldType.Number, value: '0' });
+    const emptyField = makeExtraField({ type: EExtraFieldType.Number, value: '' });
+    const nullField = makeExtraField({ type: EExtraFieldType.Number, value: null });
+    const minusOnlyField = makeExtraField({ type: EExtraFieldType.Number, value: '-' });
+
+    expect(checkDependentFieldValue(zeroNumberField, EFieldRuleOperator.Exist, '')).toBe(true);
+    expect(checkDependentFieldValue(zeroNumberField, EFieldRuleOperator.NotExist, '')).toBe(false);
+    expect(checkDependentFieldValue(zeroStringField, EFieldRuleOperator.Exist, '')).toBe(true);
+
+    [emptyField, nullField, minusOnlyField].forEach((invalidField) => {
+      expect(checkDependentFieldValue(invalidField, EFieldRuleOperator.Exist, '')).toBe(false);
+      expect(checkDependentFieldValue(invalidField, EFieldRuleOperator.NotExist, '')).toBe(true);
+    });
+  });
+
+  it('returns false for unsupported contain and not_contain operators on a number field', () => {
+    const validNumberField = makeExtraField({ type: EExtraFieldType.Number, value: '100' });
+
+    expect(checkDependentFieldValue(validNumberField, EFieldRuleOperator.Contain, '10')).toBe(false);
+    expect(checkDependentFieldValue(validNumberField, EFieldRuleOperator.NotContain, '10')).toBe(false);
+  });
+});
+
+describe('checkDependentFieldValue: whitespace text values in show rules', () => {
+  it('treats whitespace-only text fields as present for the exist operator', () => {
+    const singleSpaceStringField = makeExtraField({ type: EExtraFieldType.String, value: ' ' });
+    const multiSpaceTextField = makeExtraField({ type: EExtraFieldType.Text, value: '   ' });
+
+    expect(checkDependentFieldValue(singleSpaceStringField, EFieldRuleOperator.Exist, '')).toBe(true);
+    expect(checkDependentFieldValue(multiSpaceTextField, EFieldRuleOperator.Exist, '')).toBe(true);
+  });
+
+  it('returns false for the not_exist operator on whitespace-only text fields', () => {
+    const singleSpaceStringField = makeExtraField({ type: EExtraFieldType.String, value: ' ' });
+    const multiSpaceTextField = makeExtraField({ type: EExtraFieldType.Text, value: '   ' });
+
+    expect(checkDependentFieldValue(singleSpaceStringField, EFieldRuleOperator.NotExist, '')).toBe(false);
+    expect(checkDependentFieldValue(multiSpaceTextField, EFieldRuleOperator.NotExist, '')).toBe(false);
+  });
+});
+
+describe('checkDependentFieldValue: removed file attachments in show rules', () => {
+  it('treats a file field as empty when all attachments are marked as removed', () => {
+    const fileWithRemovedOnly = makeExtraField({
+      type: EExtraFieldType.File,
+      value: [],
+      attachments: [{ id: 'file-1', name: 'removed.pdf', url: 'https://example.com/1', size: 1024, isRemoved: true }],
+    });
+
+    expect(checkDependentFieldValue(fileWithRemovedOnly, EFieldRuleOperator.Exist, '')).toBe(false);
+    expect(checkDependentFieldValue(fileWithRemovedOnly, EFieldRuleOperator.NotExist, '')).toBe(true);
+  });
+
+  it('treats a file field as filled when at least one attachment remains active', () => {
+    const fileWithOneActive = makeExtraField({
+      type: EExtraFieldType.File,
+      value: ['[active.pdf](https://example.com/2)'],
+      attachments: [
+        { id: 'file-1', name: 'removed.pdf', url: 'https://example.com/1', size: 1024, isRemoved: true },
+        { id: 'file-2', name: 'active.pdf', url: 'https://example.com/2', size: 2048, isRemoved: false },
+      ],
+    });
+
+    expect(checkDependentFieldValue(fileWithOneActive, EFieldRuleOperator.Exist, '')).toBe(true);
+    expect(checkDependentFieldValue(fileWithOneActive, EFieldRuleOperator.NotExist, '')).toBe(false);
   });
 });

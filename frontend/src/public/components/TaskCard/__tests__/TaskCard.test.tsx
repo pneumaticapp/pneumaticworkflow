@@ -31,8 +31,12 @@ jest.mock('../../../hooks/useCheckDevice', () => ({
   useCheckDevice: () => ({ isMobile: false, isDesktop: true }),
 }));
 
+const mockReduxState = {
+  authUser: { timezone: 'UTC' },
+};
+
 jest.mock('react-redux', () => ({
-  useSelector: (selector: () => unknown) => selector(),
+  useSelector: (selector: (state: typeof mockReduxState) => unknown) => selector(mockReduxState),
 }));
 
 jest.mock('../../../redux/selectors/groups', () => ({

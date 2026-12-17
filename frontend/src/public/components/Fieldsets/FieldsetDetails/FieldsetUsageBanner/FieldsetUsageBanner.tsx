@@ -2,7 +2,6 @@ import * as React from 'react';
 import { useIntl } from 'react-intl';
 import { Link } from 'react-router-dom';
 
-import { history } from '../../../../utils/history';
 import { getTemplateEditRoute } from '../../../../utils/routes';
 
 import { Select, Tooltip } from '../../../UI';
@@ -26,20 +25,22 @@ export const FieldsetUsageBanner = ({ usage }: TFieldsetUsageBannerProps) => {
             title={formatMessage({ id: 'fieldsets.usage.show' })}
             options={usage.map((template) => ({
               value: template.name,
-              onClick: () => {
-                history.push(getTemplateEditRoute(template.id));
-              },
               label: (
                 <Tooltip
                   content={template.name}
                   placement="top"
                   interactive={false}
                   appendTo={() => document.body}
-                  containerClassName={styles['usage-banner__option-tooltip']}
                   contentClassName={styles['usage-banner__tooltip-content']}
                 >
-                  <Link to={getTemplateEditRoute(template.id)} className={styles['usage-banner__link']}>
-                    {template.name}
+                  <Link
+                    to={getTemplateEditRoute(template.id)}
+                    className={styles['usage-banner__link']}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                    }}
+                  >
+                    <span className={styles['usage-banner__link-text']}>{template.name}</span>
                   </Link>
                 </Tooltip>
               ),

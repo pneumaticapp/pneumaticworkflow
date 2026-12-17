@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { IntlProvider } from 'react-intl';
+import { useSelector } from 'react-redux';
 import { enMessages } from '../../../lang/locales/en_US';
 
 import { EditKickoff } from '../KickoffEdit';
@@ -491,6 +492,59 @@ describe('KickoffEdit', () => {
       expect(screen.getByTestId('merged-output-list')).toBeInTheDocument();
       expect(autoFocusFirstField).toHaveBeenCalledTimes(1);
       expect(autoFocusFirstField).toHaveBeenCalledWith(expect.any(HTMLFormElement));
+    });
+  });
+
+  describe('date show rules with timezone from store', () => {
+    const defaultAuthState = { authUser: { timezone: undefined } };
+    const newYorkAuthState = { authUser: { timezone: 'America/New_York' } };
+
+    afterEach(() => {
+      (useSelector as jest.Mock).mockImplementation((selector: (state: typeof defaultAuthState) => unknown) =>
+        selector(defaultAuthState),
+      );
+    });
+
+    it('shows dependent field for pre-populated store date in user timezone', () => {
+      (useSelector as jest.Mock).mockImplementation((selector: (state: typeof newYorkAuthState) => unknown) =>
+        selector(newYorkAuthState),
+      );
+
+      const dateShowRuleset = makeFieldRuleSet({
+        type: EFieldRuleType.Show,
+        groupsOr: [
+          makeFieldRuleGroupOr({
+            groupsAnd: [
+              makeFieldRuleShowGroupAnd({
+                field: 'kickoff-date',
+                operator: EFieldRuleOperator.Equal,
+                value: '1718416800',
+              }),
+            ],
+          }),
+        ],
+      });
+      const kickoff = {
+        description: '',
+        fields: [
+          makeField('kickoff-date', 1, { type: EExtraFieldType.Date, value: 'Jun 14, 2024' }),
+          makeField('dependent-note', 2, { isHidden: true, rulesets: [dateShowRuleset] }),
+        ],
+        fieldsets: [],
+      };
+
+      renderWithIntl(<EditKickoff {...baseProps} kickoff={kickoff} />);
+
+      expect(MergedOutputList).toHaveBeenCalledTimes(1);
+      expect(MergedOutputList).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fields: [
+            expect.objectContaining({ apiName: 'kickoff-date' }),
+            expect.objectContaining({ apiName: 'dependent-note' }),
+          ],
+        }),
+        expect.anything(),
+      );
     });
   });
 });

@@ -1,28 +1,46 @@
 import * as React from 'react';
+import { Router } from 'react-router-dom';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import { FieldsetUsageBanner } from '../FieldsetUsageBanner';
 import { intlMock } from '../../../../../__stubs__/intlMock';
 import { history } from '../../../../../utils/history';
-import { getTemplateEditRoute } from '../../../../../utils/routes';
 import { Select } from '../../../../UI';
 
-jest.mock('../../../../../utils/history', () => ({
-  history: { push: jest.fn(), location: { pathname: '/' }, listen: jest.fn() },
-}));
+jest.mock('../../../../../utils/history', () => {
+  const { createMemoryHistory } = require('history');
+  const mockHistory = createMemoryHistory();
+  jest.spyOn(mockHistory, 'push');
+
+  return { history: mockHistory };
+});
 
 jest.mock('../../../../../utils/routes', () => ({
   getTemplateEditRoute: jest.fn((id: number) => `/templates/edit/${id}`),
 }));
 
-jest.mock('react-router-dom', () => ({
-  Link: ({ children, to, className }: { children: React.ReactNode; to: string; className?: string }) =>
-    React.createElement('a', { href: to, className }, children),
-}));
+const mockSelectOption = jest.fn();
 
 jest.mock('../../../../UI', () => ({
   Tooltip: jest.fn(({ children }: { children: React.ReactNode }) => children),
-  Select: jest.fn(() => null),
+  Select: jest.fn(({ options }: { options: Array<{ value: string; onClick?: () => void; label: React.ReactNode }> }) =>
+    React.createElement(
+      'div',
+      { 'data-testid': 'dropdown-options' },
+      options.map((option) =>
+        React.createElement(
+          'div',
+          {
+            key: option.value,
+            role: 'option',
+            onClick: option.onClick ?? mockSelectOption,
+          },
+          option.label,
+        ),
+      ),
+    ),
+  ),
 }));
 
 function requireJestMock(value: unknown, label: string): jest.Mock {
@@ -36,9 +54,16 @@ const formatMsg = (id: string, values?: Record<string, string | number>) => intl
 
 type TDropdownOption = {
   value: string;
-  onClick: () => void;
+  onClick?: () => void;
   label: React.ReactNode;
 };
+
+const renderBanner = (usage: Array<{ id: number; name: string }>) =>
+  render(
+    <Router history={history}>
+      <FieldsetUsageBanner usage={usage} />
+    </Router>,
+  );
 
 const getDropdownOptions = (): TDropdownOption[] => {
   const mock = requireJestMock(Select, 'Select');
@@ -55,13 +80,13 @@ describe('FieldsetUsageBanner', () => {
 
   describe('when usage is empty', () => {
     it('renders not-linked text', () => {
-      render(React.createElement(FieldsetUsageBanner, { usage: [] }));
+      renderBanner([]);
 
       expect(screen.getByText(formatMsg('fieldsets.usage.not-linked'))).toBeInTheDocument();
     });
 
     it('does not render Select', () => {
-      render(React.createElement(FieldsetUsageBanner, { usage: [] }));
+      renderBanner([]);
 
       expect(Select).not.toHaveBeenCalled();
     });
@@ -74,13 +99,13 @@ describe('FieldsetUsageBanner', () => {
     ];
 
     it('renders linked text with template count', () => {
-      render(React.createElement(FieldsetUsageBanner, { usage }));
+      renderBanner(usage);
 
       expect(screen.getByText(formatMsg('fieldsets.usage.linked', { count: 2 }))).toBeInTheDocument();
     });
 
     it('passes options with template names to Select', () => {
-      render(React.createElement(FieldsetUsageBanner, { usage }));
+      renderBanner(usage);
 
       const options = getDropdownOptions();
 
@@ -93,17 +118,30 @@ describe('FieldsetUsageBanner', () => {
       expect(options).toHaveLength(2);
     });
 
-    it('calls history.push with template route on option click', () => {
-      render(React.createElement(FieldsetUsageBanner, { usage }));
+    describe('template link navigation in dropdown', () => {
+      it('navigates on regular click without triggering dropdown option handler', () => {
+        renderBanner(usage);
 
-      const options = getDropdownOptions();
-      const alphaOption = options.find((o) => o.value === 'Template Alpha');
-      if (!alphaOption) throw new Error('Option "Template Alpha" not found');
+        const templateLink = screen.getByRole('link', { name: 'Template Alpha' });
+        userEvent.click(templateLink);
 
-      alphaOption.onClick();
+        expect(history.push).toHaveBeenCalledTimes(1);
+        expect(history.push).toHaveBeenCalledWith('/templates/edit/5');
+        expect(mockSelectOption).not.toHaveBeenCalled();
+      });
 
-      expect(history.push).toHaveBeenCalledTimes(1);
-      expect(history.push).toHaveBeenCalledWith(getTemplateEditRoute(5));
+      it('does not navigate current tab or trigger dropdown option handler on Ctrl or Cmd click', () => {
+        renderBanner(usage);
+
+        const templateLink = screen.getByRole('link', { name: 'Template Alpha' });
+        expect(templateLink).toHaveAttribute('href', '/templates/edit/5');
+
+        userEvent.click(templateLink, { ctrlKey: true });
+        userEvent.click(templateLink, { metaKey: true });
+
+        expect(history.push).not.toHaveBeenCalled();
+        expect(mockSelectOption).not.toHaveBeenCalled();
+      });
     });
   });
 });
