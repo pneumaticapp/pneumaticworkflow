@@ -95,7 +95,7 @@ def test_retrieve__ok(api_client, mocker):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -152,7 +152,7 @@ def test_retrieve__delayed__ok(api_client, mocker):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -207,7 +207,7 @@ def test_retrieve__workflow_member__ok(api_client):
     api_client.token_authenticate(another_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -226,7 +226,7 @@ def test_retrieve__account_owner_not_wf_member__ok(api_client):
     api_client.token_authenticate(account_owner)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -244,7 +244,7 @@ def test_retrieve__admin_not_workflow_member__permission_denied(api_client):
     api_client.token_authenticate(another_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 403
@@ -269,7 +269,7 @@ def test_retrieve__template_viewer__ok(api_client):
     api_client.token_authenticate(viewer_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -297,7 +297,7 @@ def test_retrieve__delayed_task__not_found(api_client, mocker):
     api_client.post(f'/v2/tasks/{task_1.id}/complete')
 
     # act
-    response = api_client.get(f'/v2/tasks/{task_2.id}')
+    response = api_client.get(f'/tasks/{task_2.id}')
 
     # assert
     assert response.status_code == 404
@@ -392,7 +392,7 @@ def test_retrieve__delete_delay_before_active_task__found(
     )
 
     # act
-    response = api_client.get(f'/v2/tasks/{task_1.id}')
+    response = api_client.get(f'/tasks/{task_1.id}')
 
     # assert
     assert response.status_code == 200
@@ -417,7 +417,7 @@ def test_retrieve__completed_task__ok(api_client, mocker):
     workflow.refresh_from_db()
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -467,7 +467,7 @@ def test_retrieve__user_completed_task__return_as_completed(
     api_client.post(f'/v2/tasks/{task.id}/complete')
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     task.refresh_from_db()
@@ -513,7 +513,7 @@ def test_retrieve__revert_delayed_task__not_found(
     workflow.refresh_from_db()
 
     # act
-    response = api_client.get(f'/v2/tasks/{task_2.id}')
+    response = api_client.get(f'/tasks/{task_2.id}')
 
     # assert
     assert response_complete_1.status_code == 200
@@ -560,7 +560,7 @@ def test_retrieve__reverted_task__ok(mocker, api_client):
     workflow.refresh_from_db()
 
     # act
-    response = api_client.get(f'/v2/tasks/{task_2.id}')
+    response = api_client.get(f'/tasks/{task_2.id}')
 
     # assert
     assert response_revert.status_code == 204
@@ -613,7 +613,7 @@ def test_retrieve__deleted_performer__ok(api_client):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -674,7 +674,7 @@ def test_retrieve__performers_type_field__ok(api_client):
     task = workflow.tasks.get(number=1)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     performers = response.data['performers']
@@ -703,7 +703,7 @@ def test_retrieve__is_urgent__ok(api_client):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -747,7 +747,7 @@ def test_retrieve__field_user__ok(api_client):
     field.save(update_fields=['value', 'user_id'])
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -801,7 +801,7 @@ def test_retrieve__field_date__ok(api_client):
     field.save(update_fields=['value'])
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -852,7 +852,7 @@ def test_retrieve__field_url__ok(api_client):
     field.save(update_fields=['value'])
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -897,7 +897,7 @@ def test_retrieve__field_with_selections__ok(field_type, api_client):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -942,7 +942,7 @@ def test_retrieve__field_with_dataset__ok(api_client):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -977,7 +977,7 @@ def test_retrieve__field_with_dataset_and_selections__ok(api_client):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1031,7 +1031,7 @@ def test_retrieve__field_with_attachments__ok(api_client):
     field.save(update_fields=['value'])
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1105,7 +1105,7 @@ def test_retrieve__fields_ordering__ok(api_client):
     task = workflow.tasks.get(number=1)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1261,7 +1261,7 @@ def test_retrieve__checklists__ok(api_client, mocker):
     )
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1311,7 +1311,7 @@ def test_retrieve__with_comment__ok(api_client, mocker):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1348,7 +1348,7 @@ def test_retrieve__sub_workflows_ordering__ok(api_client, mocker):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{ancestor_task.id}')
+    response = api_client.get(f'/tasks/{ancestor_task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1396,7 +1396,7 @@ def test_retrieve__sub_workflows__ok(api_client, mocker):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{ancestor_task.id}')
+    response = api_client.get(f'/tasks/{ancestor_task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1483,7 +1483,7 @@ def test_retrieve__sub_workflows_multiple_tasks__ok(api_client, mocker):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{ancestor_task.id}')
+    response = api_client.get(f'/tasks/{ancestor_task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1534,7 +1534,7 @@ def test_retrieve__sub_workflows_not_return_skipped_tasks__ok(
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{ancestor_task.id}')
+    response = api_client.get(f'/tasks/{ancestor_task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1555,7 +1555,7 @@ def test_retrieve__non_existent_task__not_found(api_client):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{non_task}')
+    response = api_client.get(f'/tasks/{non_task}')
 
     # assert
     assert response.status_code == 404
@@ -1591,7 +1591,7 @@ def test_retrieve__user_in_group_task_performer__ok(api_client, mocker):
     api_client.token_authenticate(group_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1635,7 +1635,7 @@ def test_retrieve__user_in_group_task_performer_but_not_member__ok(
     api_client.token_authenticate(group_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1663,7 +1663,7 @@ def test_retrieve__user_is_member_in_deleted_task__not_found(api_client):
     api_client.token_authenticate(admin)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 404
@@ -1680,7 +1680,7 @@ def test_retrieve__user_is_not_member_in_deleted_task__not_found(api_client):
     api_client.token_authenticate(admin)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 404
@@ -1709,7 +1709,7 @@ def test_retrieve__default_revert_tasks__ok(api_client, mocker):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task_2.id}')
+    response = api_client.get(f'/tasks/{task_2.id}')
 
     # assert
     assert response.status_code == 200
@@ -1750,7 +1750,7 @@ def test_retrieve__custom_revert_tasks__ok(api_client, mocker):
     api_client.token_authenticate(user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task_2.id}')
+    response = api_client.get(f'/tasks/{task_2.id}')
 
     # assert
     assert response.status_code == 200
@@ -1802,7 +1802,7 @@ def test_retrieve__template_viewer_not_performer__is_read_only_viewer_true(
     api_client.token_authenticate(viewer_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1849,7 +1849,7 @@ def test_retrieve__admin_template_viewer_not_performer__is_read_only_viewer_ok(
     api_client.token_authenticate(admin_viewer)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1898,7 +1898,7 @@ def test_retrieve__template_viewer_and_performer__is_read_only_viewer_false(
     api_client.token_authenticate(viewer_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1940,7 +1940,7 @@ def test_retrieve__admin_template_owner__is_read_only_viewer_false(
     api_client.token_authenticate(admin_owner_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -1986,7 +1986,7 @@ def test_retrieve__non_admin_template_owner__is_read_only_viewer_true(
     api_client.token_authenticate(non_admin_owner_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -2032,7 +2032,7 @@ def test_retrieve__task_performer__is_read_only_viewer_false(
     )
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -2080,7 +2080,7 @@ def test_retrieve__workflow_member__ok_read_only(
     )
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
@@ -2111,7 +2111,7 @@ def test_task_retrieve__template_starter_own_workflow__ok(api_client):
     api_client.token_authenticate(starter_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == status.HTTP_200_OK
@@ -2141,7 +2141,7 @@ def test_task_retrieve__template_starter_other_workflow__forbidden(api_client):
     api_client.token_authenticate(starter_user)
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == status.HTTP_403_FORBIDDEN
@@ -2221,7 +2221,7 @@ def test_retrieve__update_from_version__fieldset_field_variable__not_changed(
     )
 
     # act
-    response = api_client.get(f'/v2/tasks/{task.id}')
+    response = api_client.get(f'/tasks/{task.id}')
 
     # assert
     assert response.status_code == 200
