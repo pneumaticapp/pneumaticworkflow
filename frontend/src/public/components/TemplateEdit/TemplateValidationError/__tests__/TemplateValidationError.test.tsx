@@ -27,11 +27,16 @@ const mockValidationErrors = (errors: ITemplateValidationError[], batchId = 1) =
 
 describe('TemplateValidationError', () => {
   const dispatch = jest.fn();
+  const originalScrollIntoView = window.HTMLElement.prototype.scrollIntoView;
 
   beforeEach(() => {
     jest.clearAllMocks();
     window.HTMLElement.prototype.scrollIntoView = jest.fn();
     (useDispatch as jest.Mock).mockReturnValue(dispatch);
+  });
+
+  afterEach(() => {
+    window.HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
   });
 
   it('shows the message and scrolls to it when the error targets one of its api names', () => {
