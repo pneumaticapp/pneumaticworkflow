@@ -185,20 +185,39 @@ describe('fetchSaveTemplate validation errors', () => {
     ]);
   });
 
-  it('uses the current editing template taskUuid when the same template was reloaded in flight', async () => {
-    const submittedTask = makeTemplateTaskClient({ uuid: 'submitted-uuid', apiName: 'task-1', name: 'Step 1' });
-    const reloadedTask = { ...submittedTask, uuid: 'reloaded-uuid' };
-
-    const dispatched = await runSave(makeTemplate({ isActive: true, tasks: [submittedTask] }), [], {
-      editedTemplate: makeTemplate({ isActive: false, tasks: [reloadedTask] }),
-      error: apiError('task-1'),
+  it('uses the current editing template taskUuid for new and preserved errors when reloaded in flight', async () => {
+    const submittedTask = makeTemplateTaskClient({
+      uuid: 'submitted-uuid',
+      apiName: 'task-1',
+      name: 'Step 1',
+      rawPerformers: [],
     });
+    const reloadedTask = { ...submittedTask, uuid: 'reloaded-uuid' };
+    const existingPerformersError: ITemplateValidationError = {
+      apiName: 'task-1',
+      message: 'validation.task-performers-empty',
+      target: { taskUuid: 'submitted-uuid', section: ETaskFormParts.AssignPerformers, elementApiName: 'task-1' },
+      entitySnapshot: getValidationErrorEntitySnapshot(submittedTask.rawPerformers),
+    };
+
+    const dispatched = await runSave(
+      makeTemplate({ isActive: true, tasks: [submittedTask] }),
+      [existingPerformersError],
+      {
+        editedTemplate: makeTemplate({ isActive: false, tasks: [reloadedTask] }),
+        error: apiError('task-1'),
+      },
+    );
 
     const stored = dispatched.find((action) => action.type === setTemplateValidationErrors.type);
     expect(stored?.payload).toEqual([
       expect.objectContaining({
         apiName: 'task-1',
         target: { taskUuid: 'reloaded-uuid', section: null, elementApiName: 'task-1' },
+      }),
+      expect.objectContaining({
+        apiName: 'task-1',
+        target: { taskUuid: 'reloaded-uuid', section: ETaskFormParts.AssignPerformers, elementApiName: 'task-1' },
       }),
     ]);
   });

@@ -179,10 +179,13 @@ function* fetchTemplateFromSystem({ payload: id }: TLoadTemplateFromSystem) {
   }
 }
 
-const isValidationErrorCurrent = (template: ITemplateClient, error: ITemplateValidationError) => {
+const resolveCurrentValidationError = (
+  template: ITemplateClient,
+  error: ITemplateValidationError,
+): ITemplateValidationError | null => {
   const current = createTemplateValidationError(template, error.apiName, error.message, error.target.section);
 
-  return Boolean(current && current.entitySnapshot === error.entitySnapshot);
+  return current && current.entitySnapshot === error.entitySnapshot ? current : null;
 };
 
 function* reportTemplateSaveError(error: unknown, submittedTemplate?: ITemplateClient) {
@@ -212,12 +215,19 @@ function* reportTemplateSaveError(error: unknown, submittedTemplate?: ITemplateC
   }
 
   const existingErrors: ITemplateValidationError[] = yield select(getTemplateValidationErrors);
-  const preservedErrors = existingErrors.filter(
-    (item) =>
-      (item.apiName !== currentValidationError.apiName ||
-        item.target.section !== currentValidationError.target.section) &&
-      isValidationErrorCurrent(editingTemplate, item),
-  );
+  const preservedErrors = existingErrors.reduce<ITemplateValidationError[]>((acc, item) => {
+    if (
+      item.apiName === currentValidationError.apiName &&
+      item.target.section === currentValidationError.target.section
+    ) {
+      return acc;
+    }
+
+    const refreshed = resolveCurrentValidationError(editingTemplate, item);
+    if (refreshed) acc.push(refreshed);
+
+    return acc;
+  }, []);
 
   yield put(setTemplateValidationErrors([currentValidationError, ...preservedErrors]));
 }
@@ -233,7 +243,7 @@ function* syncTemplateValidationErrors(savedTemplate: ITemplateClient, isSavedAs
   }
 
   const staleErrorKeys = validationErrors
-    .filter((error) => !isValidationErrorCurrent(savedTemplate, error))
+    .filter((error) => !resolveCurrentValidationError(savedTemplate, error))
     .map(({ apiName, target }) => ({ apiName, section: target.section }));
 
   if (staleErrorKeys.length > 0) {
