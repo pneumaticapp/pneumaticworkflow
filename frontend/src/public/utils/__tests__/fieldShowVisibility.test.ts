@@ -25,15 +25,15 @@ describe('checkDependentFieldValue: conditions for individual operators', () => 
   describe('exist and not_exist operators', () => {
     it('correctly checks string fields for presence of value', () => {
       const fieldWithValue = makeExtraField({ value: 'text' });
-      const fieldWithEmptySpaces = makeExtraField({ value: '   ' });
+      const fieldWithEmptyString = makeExtraField({ value: '' });
       const fieldWithNull = makeExtraField({ value: null });
 
       expect(checkDependentFieldValue(fieldWithValue, EFieldRuleOperator.Exist, '')).toBe(true);
-      expect(checkDependentFieldValue(fieldWithEmptySpaces, EFieldRuleOperator.Exist, '')).toBe(false);
+      expect(checkDependentFieldValue(fieldWithEmptyString, EFieldRuleOperator.Exist, '')).toBe(false);
       expect(checkDependentFieldValue(fieldWithNull, EFieldRuleOperator.Exist, '')).toBe(false);
 
       expect(checkDependentFieldValue(fieldWithValue, EFieldRuleOperator.NotExist, '')).toBe(false);
-      expect(checkDependentFieldValue(fieldWithEmptySpaces, EFieldRuleOperator.NotExist, '')).toBe(true);
+      expect(checkDependentFieldValue(fieldWithEmptyString, EFieldRuleOperator.NotExist, '')).toBe(true);
     });
 
     it('correctly checks array fields for presence of value', () => {
@@ -691,5 +691,23 @@ describe('checkDependentFieldValue: number show rules', () => {
 
     expect(checkDependentFieldValue(validNumberField, EFieldRuleOperator.Contain, '10')).toBe(false);
     expect(checkDependentFieldValue(validNumberField, EFieldRuleOperator.NotContain, '10')).toBe(false);
+  });
+});
+
+describe('checkDependentFieldValue: whitespace text values in show rules', () => {
+  it('treats whitespace-only text fields as present for the exist operator', () => {
+    const singleSpaceStringField = makeExtraField({ type: EExtraFieldType.String, value: ' ' });
+    const multiSpaceTextField = makeExtraField({ type: EExtraFieldType.Text, value: '   ' });
+
+    expect(checkDependentFieldValue(singleSpaceStringField, EFieldRuleOperator.Exist, '')).toBe(true);
+    expect(checkDependentFieldValue(multiSpaceTextField, EFieldRuleOperator.Exist, '')).toBe(true);
+  });
+
+  it('returns false for the not_exist operator on whitespace-only text fields', () => {
+    const singleSpaceStringField = makeExtraField({ type: EExtraFieldType.String, value: ' ' });
+    const multiSpaceTextField = makeExtraField({ type: EExtraFieldType.Text, value: '   ' });
+
+    expect(checkDependentFieldValue(singleSpaceStringField, EFieldRuleOperator.NotExist, '')).toBe(false);
+    expect(checkDependentFieldValue(multiSpaceTextField, EFieldRuleOperator.NotExist, '')).toBe(false);
   });
 });

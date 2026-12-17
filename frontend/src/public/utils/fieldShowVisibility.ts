@@ -109,7 +109,7 @@ export const checkDependentFieldValue = (
     case EFieldRuleOperator.Exist:
     case EFieldRuleOperator.NotExist: {
       const hasValue = Boolean(
-        attachments?.length || (Array.isArray(value) ? value.length > 0 : Boolean(value && String(value).trim())),
+        attachments?.length || (Array.isArray(value) ? value.length > 0 : value != null && String(value).length > 0),
       );
       return operator === EFieldRuleOperator.Exist ? hasValue : !hasValue;
     }
