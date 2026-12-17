@@ -172,4 +172,30 @@ describe('getValidationErrorTarget', () => {
       elementApiName: 'task-ai',
     });
   });
+
+  it('ignores server-assigned predicateId and ruleId in condition rule snapshots', () => {
+    const newCondition = makeCondition('condition-new', EConditionAction.SkipTask, 'predicate-new');
+    const savedCondition: ICondition = {
+      ...newCondition,
+      rules: newCondition.rules.map((rule) => ({ ...rule, predicateId: 99, ruleId: 42 })),
+    };
+
+    const beforeSave = { ...template, tasks: [{ ...task, conditions: [newCondition] }] };
+    const afterSave = { ...template, tasks: [{ ...task, conditions: [savedCondition] }] };
+
+    expect(createTemplateValidationError(afterSave, 'predicate-new', 'Fill in')?.entitySnapshot).toBe(
+      createTemplateValidationError(beforeSave, 'predicate-new', 'Fill in')?.entitySnapshot,
+    );
+  });
+
+  it('handles null entries inside field selections without throwing', () => {
+    const fieldWithNullSelection = makeExtraField({
+      apiName: 'field-radio',
+      type: EExtraFieldType.Radio,
+      selections: [null as unknown as { apiName: string; value: string }],
+    });
+    const tpl = { ...initialTemplate.data, kickoff: makeKickoffClient({ fields: [fieldWithNullSelection] }) };
+
+    expect(getValidationErrorTarget(tpl, 'unknown-selection')).toBeNull();
+  });
 });

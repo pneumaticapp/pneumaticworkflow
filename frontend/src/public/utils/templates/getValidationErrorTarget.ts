@@ -5,7 +5,9 @@ import { EConditionAction } from '../../types/templateTaskConditions';
 import type { ITemplateValidationError, ITemplateValidationErrorMatch } from '../../redux/templateValidation/types';
 
 const hasSelection = (field: IExtraField | IFieldsetField, apiName: string) =>
-  (field.selections || []).some((selection) => typeof selection !== 'string' && selection.apiName === apiName);
+  (field.selections || []).some(
+    (selection) => Boolean(selection) && typeof selection !== 'string' && selection.apiName === apiName,
+  );
 
 const findField = (fields: IExtraField[], apiName: string) =>
   fields.find((field) => field.apiName === apiName || hasSelection(field, apiName));
@@ -44,27 +46,30 @@ const findInTask = (
     entity,
   });
 
+  const rawPerformers = task.rawPerformers || [];
+  const conditions = task.conditions || [];
+
   if (task.apiName === apiName) {
     return taskSection === ETaskFormParts.AssignPerformers
-      ? inTask(taskSection, task.apiName, task.rawPerformers)
+      ? inTask(taskSection, task.apiName, rawPerformers)
       : inTask(null, task.apiName, getTaskOwnProperties(task));
   }
 
-  if (task.rawPerformers.some((performer) => performer.apiName === apiName)) {
-    return inTask(ETaskFormParts.AssignPerformers, task.apiName, task.rawPerformers);
+  if (rawPerformers.some((performer) => performer.apiName === apiName)) {
+    return inTask(ETaskFormParts.AssignPerformers, task.apiName, rawPerformers);
   }
 
-  const field = findField(task.fields, apiName);
+  const field = findField(task.fields || [], apiName);
   if (field) return inTask(ETaskFormParts.Fields, field.apiName, field);
 
   const fieldset = findFieldset(task.fieldsets || [], apiName);
   if (fieldset) return inTask(ETaskFormParts.Fields, fieldset.apiNameBinding, fieldset);
 
-  const condition = task.conditions.find(
-    (item) => item.apiName === apiName || item.rules.some((rule) => rule.ruleApiName === apiName),
+  const condition = conditions.find(
+    (item) => item.apiName === apiName || (item.rules || []).some((rule) => rule.ruleApiName === apiName),
   );
-  const predicateCondition = task.conditions.find((item) =>
-    item.rules.some((rule) => rule.predicateApiName === apiName),
+  const predicateCondition = conditions.find((item) =>
+    (item.rules || []).some((rule) => rule.predicateApiName === apiName),
   );
   const matchedCondition = condition || predicateCondition;
   if (matchedCondition) {
@@ -76,7 +81,7 @@ const findInTask = (
     return inTask(
       section,
       apiName,
-      matchedCondition.rules.find((rule) => rule.predicateApiName === apiName),
+      (matchedCondition.rules || []).find((rule) => rule.predicateApiName === apiName),
     );
   }
 
@@ -90,7 +95,7 @@ const findInTask = (
   return null;
 };
 
-const SNAPSHOT_IGNORED_KEYS = ['id', 'order', 'ancestors'];
+const SNAPSHOT_IGNORED_KEYS = ['id', 'order', 'ancestors', 'predicateId', 'ruleId'];
 
 const normalizeSnapshotValue = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(normalizeSnapshotValue);
@@ -114,7 +119,7 @@ export function getValidationErrorTarget(
   taskSection: ETaskFormParts | null = null,
 ): ITemplateValidationErrorMatch | null {
   const { kickoff, tasks } = template;
-  const kickoffElement = findField(kickoff.fields, apiName) || findFieldset(kickoff.fieldsets || [], apiName);
+  const kickoffElement = findField(kickoff.fields || [], apiName) || findFieldset(kickoff.fieldsets || [], apiName);
 
   if (kickoffElement) {
     const elementApiName = 'apiNameBinding' in kickoffElement ? kickoffElement.apiNameBinding : kickoffElement.apiName;
