@@ -711,3 +711,30 @@ describe('checkDependentFieldValue: whitespace text values in show rules', () =>
     expect(checkDependentFieldValue(multiSpaceTextField, EFieldRuleOperator.NotExist, '')).toBe(false);
   });
 });
+
+describe('checkDependentFieldValue: removed file attachments in show rules', () => {
+  it('treats a file field as empty when all attachments are marked as removed', () => {
+    const fileWithRemovedOnly = makeExtraField({
+      type: EExtraFieldType.File,
+      value: [],
+      attachments: [{ id: 'file-1', name: 'removed.pdf', url: 'https://example.com/1', size: 1024, isRemoved: true }],
+    });
+
+    expect(checkDependentFieldValue(fileWithRemovedOnly, EFieldRuleOperator.Exist, '')).toBe(false);
+    expect(checkDependentFieldValue(fileWithRemovedOnly, EFieldRuleOperator.NotExist, '')).toBe(true);
+  });
+
+  it('treats a file field as filled when at least one attachment remains active', () => {
+    const fileWithOneActive = makeExtraField({
+      type: EExtraFieldType.File,
+      value: ['[active.pdf](https://example.com/2)'],
+      attachments: [
+        { id: 'file-1', name: 'removed.pdf', url: 'https://example.com/1', size: 1024, isRemoved: true },
+        { id: 'file-2', name: 'active.pdf', url: 'https://example.com/2', size: 2048, isRemoved: false },
+      ],
+    });
+
+    expect(checkDependentFieldValue(fileWithOneActive, EFieldRuleOperator.Exist, '')).toBe(true);
+    expect(checkDependentFieldValue(fileWithOneActive, EFieldRuleOperator.NotExist, '')).toBe(false);
+  });
+});

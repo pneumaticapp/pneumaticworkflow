@@ -108,8 +108,9 @@ export const checkDependentFieldValue = (
   switch (operator) {
     case EFieldRuleOperator.Exist:
     case EFieldRuleOperator.NotExist: {
+      const hasActiveAttachment = attachments?.some(({ isRemoved }) => !isRemoved);
       const hasValue = Boolean(
-        attachments?.length || (Array.isArray(value) ? value.length > 0 : value != null && String(value).length > 0),
+        hasActiveAttachment || (Array.isArray(value) ? value.length > 0 : value != null && String(value).length > 0),
       );
       return operator === EFieldRuleOperator.Exist ? hasValue : !hasValue;
     }
