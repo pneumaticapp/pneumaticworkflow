@@ -28,6 +28,7 @@ import { Predicate } from './Predicate';
 import { RichLabel } from './RichLabel';
 import type { IConditionsProps, IDropdownVariable } from './types';
 
+import { TemplateValidationError } from '../../TemplateValidationError';
 import styles from './Conditions.css';
 import stylesTaskForm from '../TaskForm.css';
 
@@ -178,6 +179,7 @@ export function CheckIfConditions({
             );
           })}
         </div>
+        <TemplateValidationError apiNames={[condition.apiName]} />
         {accessConditions && (
           <button
             style={{ display: 'block', marginBottom: '0.8rem' }}

@@ -1,6 +1,3 @@
-/* eslint-disable */
-/* prettier-ignore */
-/* tslint:disable:max-file-line-count */
 import {
   actionChannel,
   all,
@@ -55,7 +52,15 @@ import { logger } from '../../utils/logger';
 import { NotificationManager } from '../../components/UI/Notifications';
 import { updateTemplate } from '../../api/updateTemplate';
 import { cleanTemplateReferences, getNormalizedTemplate, mapTemplateRequest } from '../../utils/template';
-import { getErrorMessage, isPaidFeatureError } from '../../utils/getErrorMessage';
+import { getErrorMessage, isPaidFeatureError, normalizeToCustomError } from '../../utils/getErrorMessage';
+import {
+  clearTemplateValidationErrors,
+  removeTemplateValidationErrors,
+  setTemplateValidationErrors,
+} from '../templateValidation/slice';
+import { createTemplateValidationError } from '../../utils/templates/getValidationErrorTarget';
+import type { ITemplateValidationError } from '../templateValidation/types';
+import { getTemplateValidationErrors } from '../selectors/templateValidation';
 import { insertId } from '../../utils/templates/insertId';
 import { ETemplateStatus } from './types';
 import type { TUserListItem } from '../../types/user';
@@ -121,7 +126,7 @@ function* patchTemplateSaga({ payload: { changedFields, onSuccess, onFailed } }:
     (key) => !nonDeactivativeFields.includes(key as keyof ITemplateClient),
   );
 
-  if (Object.keys(changedFields).length === 1 && changedFields.hasOwnProperty('kickoff')) {
+  if (Object.keys(changedFields).length === 1 && 'kickoff' in changedFields) {
     shouldDeactivateTemplate =
       changedFields.kickoff?.description === template.kickoff.description ? shouldDeactivateTemplate : false;
   }
@@ -132,7 +137,7 @@ function* patchTemplateSaga({ payload: { changedFields, onSuccess, onFailed } }:
     ...(shouldDeactivateTemplate && { isActive: false }),
   };
 
-  const needsCleanup = changedFields.hasOwnProperty('tasks') || changedFields.hasOwnProperty('kickoff');
+  const needsCleanup = 'tasks' in changedFields || 'kickoff' in changedFields;
   const newTemplate = needsCleanup ? cleanTemplateReferences(mergedTemplate) : mergedTemplate;
 
   yield put(setTemplate(newTemplate));
@@ -174,7 +179,84 @@ function* fetchTemplateFromSystem({ payload: id }: TLoadTemplateFromSystem) {
   }
 }
 
-function* createOrUpdateTemplate(template: ITemplateRequest, isSubscribed: boolean, users: TUserListItem[]) {
+const resolveCurrentValidationError = (
+  template: ITemplateClient,
+  error: ITemplateValidationError,
+): ITemplateValidationError | null => {
+  const current = createTemplateValidationError(template, error.apiName, error.message, error.target.section);
+
+  return current && current.entitySnapshot === error.entitySnapshot ? current : null;
+};
+
+function* reportTemplateSaveError(error: unknown, submittedTemplate?: ITemplateClient) {
+  const apiName = normalizeToCustomError(error)?.details?.api_name;
+  const message = getErrorMessage(error);
+  const editingTemplate: ReturnType<typeof getTemplateData> = yield select(getTemplateData);
+  const validationError = apiName
+    ? createTemplateValidationError(submittedTemplate || editingTemplate, apiName, message)
+    : null;
+  const currentValidationError = validationError
+    ? createTemplateValidationError(editingTemplate, validationError.apiName, message, validationError.target.section)
+    : null;
+
+  if (
+    !validationError ||
+    !currentValidationError ||
+    (submittedTemplate && submittedTemplate.id !== editingTemplate.id) ||
+    currentValidationError.entitySnapshot !== validationError.entitySnapshot
+  ) {
+    NotificationManager.notifyApiError(error, {
+      title: 'template.save-failed',
+      message,
+      timeOut: 0,
+    });
+
+    return;
+  }
+
+  const existingErrors: ITemplateValidationError[] = yield select(getTemplateValidationErrors);
+  const preservedErrors = existingErrors.reduce<ITemplateValidationError[]>((acc, item) => {
+    if (
+      item.apiName === currentValidationError.apiName &&
+      item.target.section === currentValidationError.target.section
+    ) {
+      return acc;
+    }
+
+    const refreshed = resolveCurrentValidationError(editingTemplate, item);
+    if (refreshed) acc.push(refreshed);
+
+    return acc;
+  }, []);
+
+  yield put(setTemplateValidationErrors([currentValidationError, ...preservedErrors]));
+}
+
+function* syncTemplateValidationErrors(savedTemplate: ITemplateClient, isSavedAsActive: boolean) {
+  const validationErrors: ITemplateValidationError[] = yield select(getTemplateValidationErrors);
+  if (validationErrors.length === 0) return;
+
+  if (isSavedAsActive) {
+    yield put(clearTemplateValidationErrors());
+
+    return;
+  }
+
+  const staleErrorKeys = validationErrors
+    .filter((error) => !resolveCurrentValidationError(savedTemplate, error))
+    .map(({ apiName, target }) => ({ apiName, section: target.section }));
+
+  if (staleErrorKeys.length > 0) {
+    yield put(removeTemplateValidationErrors(staleErrorKeys));
+  }
+}
+
+function* createOrUpdateTemplate(
+  template: ITemplateRequest,
+  isSubscribed: boolean,
+  users: TUserListItem[],
+  submittedTemplate?: ITemplateClient,
+) {
   try {
     const saveTemplatePromise = !template.id ? createTemplate(template) : updateTemplate(template.id, template);
     const result: ITemplateResponse = yield saveTemplatePromise;
@@ -189,11 +271,7 @@ function* createOrUpdateTemplate(template: ITemplateRequest, isSubscribed: boole
     }
 
     logger.error('failed to save template:', error);
-    NotificationManager.notifyApiError(error, {
-      title: 'template.save-failed',
-      message: getErrorMessage(error),
-      timeOut: 0,
-    });
+    yield call(reportTemplateSaveError, error, submittedTemplate);
     yield put(saveTemplateFailed());
 
     return null;
@@ -217,7 +295,12 @@ function* fetchSaveTemplate(onSuccess?: () => void, onFailed?: () => void) {
   const editingTemplate: ReturnType<typeof getTemplateData> = yield select(getTemplateData);
   const templateRequest = mapTemplateRequest(editingTemplate);
 
-  const savedTemplate: ITemplateClient | null = yield createOrUpdateTemplate(templateRequest, isSubscribed, users);
+  const savedTemplate: ITemplateClient | null = yield createOrUpdateTemplate(
+    templateRequest,
+    isSubscribed,
+    users,
+    editingTemplate,
+  );
   const lastTemplateState: ReturnType<typeof getTemplateData> = yield select(getTemplateData);
 
   if (!savedTemplate) {
@@ -252,6 +335,13 @@ function* fetchSaveTemplate(onSuccess?: () => void, onFailed?: () => void) {
   };
 
   yield put(setTemplate(newTemplateState));
+  if (editingTemplate.id === lastTemplateState.id) {
+    yield call(
+      syncTemplateValidationErrors,
+      newTemplateState,
+      Boolean(templateRequest.isActive && savedTemplate.isActive),
+    );
+  }
 
   if (isTemplateCreated) {
     const redirectUrl = ERoutes.TemplatesEdit.replace(':id', String(savedTemplate.id));
@@ -341,7 +431,7 @@ function* generateAITemplateSaga(action: TGenerateAITemplate | TStopAITemplateGe
   }
 }
 
-function* applyAITemplateSaga() {
+function applyAITemplateSaga() {
   history.push(ERoutes.TemplatesCreateAI);
 }
 

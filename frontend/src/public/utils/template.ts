@@ -131,6 +131,7 @@ export const getNormalizedTask = (task: ITemplateTaskResponse, isSubscribed: boo
     uuid: createUUID(),
     conditions,
     rawDueDate,
+    checklists: task.checklists || [],
     fields: task.fields || [],
     fieldsets: mapFieldsetBindingsToClient(task.fieldsets),
   };

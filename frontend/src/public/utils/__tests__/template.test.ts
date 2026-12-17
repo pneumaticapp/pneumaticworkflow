@@ -11,6 +11,7 @@ import { EFieldLabelPosition, IFieldsetBinding } from '../../types/fieldset';
 import { TUserListItem, EUserStatus } from '../../types/user';
 import {
   getNormalizedTemplate,
+  getNormalizedTask,
   mapTemplateRequest,
   getEmptyKickoff,
   cleanTemplateReferences,
@@ -875,6 +876,17 @@ describe('template utilities', () => {
       collectFieldApiNames(undefined, undefined, validApiNames);
 
       expect(validApiNames.size).toBe(0);
+    });
+  });
+
+  describe('getNormalizedTask', () => {
+    it('defaults missing checklists to an empty array', () => {
+      const responseTask = {
+        ...createMockTemplateResponse().tasks[0],
+        checklists: undefined,
+      } as unknown as ITemplateResponse['tasks'][number];
+
+      expect(getNormalizedTask(responseTask, false).checklists).toEqual([]);
     });
   });
 });

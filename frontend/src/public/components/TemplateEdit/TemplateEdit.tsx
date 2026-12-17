@@ -17,6 +17,7 @@ import { loadFieldsetsCatalog } from '../../redux/fieldsets/slice';
 import { ESubscriptionPlan } from '../../types/account';
 import { resetGraphView, setViewMode } from '../../redux/templateGraphView/slice';
 import { TemplateEditVariablesSync } from './TemplateEditVariablesSync';
+import { clearTemplateValidationErrors } from '../../redux/templateValidation/slice';
 import { createEmptyTemplate } from './utils/createEmptyTemplate';
 import { getGraphShowcaseTemplate } from './TemplateGraphEditor/fixtures/graphShowcaseTemplate';
 import { getGraphWeaveTemplate } from './TemplateGraphEditor/fixtures/graphWeaveTemplate';
@@ -74,6 +75,7 @@ export function TemplateEdit({
   const getEmptyTemplate = (): ITemplateClient => createEmptyTemplate({ authUser, accessConditions, users });
 
   const initPage = (): void => {
+    dispatch(clearTemplateValidationErrors());
     const { id } = match.params;
     const workflowTemplateId = getTemplateIdFromUrl(location.search);
     const isCreateWorkflowPage = isCreateTemplate();

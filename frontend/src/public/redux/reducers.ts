@@ -30,6 +30,7 @@ import tasks from './tasks/slice';
 import datasets from './datasets/slice';
 import fieldsets from './fieldsets/slice';
 import permissions from './permissions/slice';
+import templateValidation from './templateValidation/slice';
 import templateGraphView from './templateGraphView/slice';
 
 export const reducers = combineReducers({
@@ -52,6 +53,7 @@ export const reducers = combineReducers({
   templates,
   selectTemplateModal,
   template,
+  templateValidation,
   integrations,
   runWorkflowModal,
   webhooks,

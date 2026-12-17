@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { usePrevious } from '../../../hooks/usePrevious';
 import { EMoveDirections } from '../../../types/workflow';
 import type { ITemplateEntity } from '../AddEntityButton';
 import { AddEntityButton, EEntityTitle } from '../AddEntityButton';
@@ -7,6 +8,7 @@ import { WorkflowTaskFormContainer } from '../TaskForm';
 import { TaskItem } from '../TaskItem';
 import { TaskMenu } from '../TaskMenu';
 import type { TTaskFormPart } from '../types';
+import { useOpenOnValidationError } from '../TemplateValidationError';
 import type { ITemplateEntityProps } from './TemplateEntity.props';
 import styles from './TemplateEntity.css';
 
@@ -29,6 +31,19 @@ export function TemplateEntity({
   actualPreviousTaskApiName,
 }: ITemplateEntityProps) {
   const [scrollTarget, setScrollTarget] = useState<TTaskFormPart>(null);
+  const [isOpenedByValidation, setIsOpenedByValidation] = useState(false);
+  const prevIsTaskOpen = usePrevious(isTaskOpen);
+
+  useOpenOnValidationError(task.uuid, () => {
+    if (isTaskOpen) return;
+
+    setIsOpenedByValidation(true);
+    toggleIsOpenTask();
+  });
+
+  useEffect(() => {
+    if (prevIsTaskOpen && !isTaskOpen) setIsOpenedByValidation(false);
+  }, [prevIsTaskOpen, isTaskOpen]);
 
   const renderAddWorkflowEntityButton = () => {
     const canAddDelay = task.number !== 1 && !task.delay;
@@ -71,7 +86,14 @@ export function TemplateEntity({
     const entities = [
       {
         check: isTaskOpen,
-        component: <WorkflowTaskFormContainer task={task} users={users} scrollTarget={scrollTarget} />,
+        component: (
+          <WorkflowTaskFormContainer
+            task={task}
+            users={users}
+            scrollTarget={scrollTarget}
+            isOpenedByValidation={isOpenedByValidation}
+          />
+        ),
       },
       {
         check: !isTaskOpen,

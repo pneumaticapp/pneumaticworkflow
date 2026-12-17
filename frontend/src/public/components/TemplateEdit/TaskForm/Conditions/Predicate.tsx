@@ -11,6 +11,7 @@ import { TrashIcon } from '../../../icons';
 import { EConditionLogicOperations, EConditionOperators } from '../../../../types/templateTaskConditions';
 import type { IDropdownVariable, IPredicateProps } from './types';
 
+import { TemplateValidationError } from '../../TemplateValidationError';
 import styles from './Conditions.css';
 import stylesTaskForm from '../TaskForm.css';
 
@@ -132,6 +133,7 @@ export function Predicate({
           </button>
         </div>
       </div>
+      <TemplateValidationError apiNames={[rule.predicateApiName]} />
     </div>
   );
 }

@@ -67,6 +67,11 @@ jest.mock('react-redux', () => {
     accounts: {
       isCreateUserModalOpen: false,
     },
+    templateValidation: {
+      errors: [],
+      batchId: 0,
+      focusTarget: null,
+    },
   };
 
   return {

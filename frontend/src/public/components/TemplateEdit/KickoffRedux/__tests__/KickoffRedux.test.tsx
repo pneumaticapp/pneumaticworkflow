@@ -9,6 +9,12 @@ import type { IExtraField, ITemplateKickoffClient, ITemplateClient } from '../..
 import type { IFieldsetCatalogItem } from '../../../../types/fieldset';
 import { ETemplateStatus } from '../../../../redux/template/types';
 
+jest.mock('../../../../redux/selectors/templateValidation', () => ({
+  getTemplateValidationErrors: () => [],
+  getTemplateValidationBatchId: () => 0,
+  getTemplateValidationFocusTarget: () => null,
+}));
+
 jest.mock('../../../../redux/selectors/fieldsets', () => ({
   getFieldsetsCatalogIsLoading: jest.fn(() => false),
 }));

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useDispatch } from 'react-redux';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -10,6 +11,10 @@ import { getRunnableWorkflow, loadDatasetsMap } from '../../utils/getRunnableWor
 import { mapFieldsetBindingClientToRuntime } from '../../../../utils/mapFieldsetBindingClientToRuntime';
 import { getTemplate } from '../../../../__stubs__/templates';
 import { makeFieldsetBindingClient, makeFieldsetRuntime } from '../../../../__stubs__/fieldsets.factory';
+import { collectTemplateValidationErrors } from '../../utils/collectTemplateValidationErrors';
+import { setTemplateValidationErrors } from '../../../../redux/templateValidation/slice';
+import type { ITemplateValidationError } from '../../../../redux/templateValidation/types';
+import { NotificationManager } from '../../../UI/Notifications';
 
 jest.mock('../../../../utils/history', () => ({
   history: { push: jest.fn() },
@@ -100,6 +105,10 @@ jest.mock('../../utils/validateTemplate', () => ({
   validateTemplate: jest.fn(() => ({ commonWarnings: [], infoWarnings: [] })),
 }));
 
+jest.mock('../../utils/collectTemplateValidationErrors', () => ({
+  collectTemplateValidationErrors: jest.fn(() => ({ errors: [], unlinkedMessageIds: [] })),
+}));
+
 jest.mock('../../../../utils/routes/getLinkToWorkflows', () => ({
   getLinkToWorkflows: jest.fn(() => '/'),
 }));
@@ -161,6 +170,70 @@ describe('TemplateControlls — fieldset logic', () => {
     expect(getRunnableWorkflow).toHaveBeenCalledTimes(1);
     expect(getRunnableWorkflow).toHaveBeenCalledWith(template, {}, [mappedFieldset]);
     expect(openRunWorkflowModal).toHaveBeenCalledWith(runnableWorkflow);
+  });
+});
+
+describe('TemplateControlls — activation validation', () => {
+  const makeProps = (overrides: Partial<ITemplateControllsProps> = {}) => ({
+    template: getTemplate('5'),
+    templateStatus: ETemplateStatus.Saved,
+    isSubscribed: false,
+    cloneTemplate: jest.fn(),
+    patchTemplate: jest.fn(),
+    deleteTemplate: jest.fn(),
+    openRunWorkflowModal: jest.fn(),
+    onTemplateDeleted: jest.fn(),
+    ...overrides,
+  });
+
+  const formatMsg = (id: string) => intlMock.formatMessage({ id });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (useDispatch as jest.Mock).mockReturnValue(jest.fn());
+    (collectTemplateValidationErrors as jest.Mock).mockReturnValue({ errors: [], unlinkedMessageIds: [] });
+  });
+
+  it('stores located validation errors instead of enabling an invalid template', () => {
+    const dispatch = jest.fn();
+    (useDispatch as jest.Mock).mockReturnValueOnce(dispatch);
+    const validationError: ITemplateValidationError = {
+      apiName: 'predicate-1',
+      message: 'Fill in the condition',
+      target: { taskUuid: 'task-uuid', section: null, elementApiName: 'predicate-1' },
+      entitySnapshot: '{}',
+    };
+    (collectTemplateValidationErrors as jest.Mock).mockReturnValueOnce({
+      errors: [validationError],
+      unlinkedMessageIds: [],
+    });
+    const patchTemplate = jest.fn();
+    const template = getTemplate('5');
+    template.isActive = false;
+
+    render(React.createElement(TemplateControlls, makeProps({ template, patchTemplate })));
+    userEvent.click(screen.getByRole('button', { name: new RegExp(formatMsg('templates.enable-template-button')) }));
+
+    expect(dispatch).toHaveBeenCalledWith(setTemplateValidationErrors([validationError]));
+    expect(patchTemplate).not.toHaveBeenCalled();
+  });
+
+  it('warns about an error it cannot locate and keeps the template disabled', () => {
+    (collectTemplateValidationErrors as jest.Mock).mockReturnValueOnce({
+      errors: [],
+      unlinkedMessageIds: ['validation.task-performers-empty'],
+    });
+    const patchTemplate = jest.fn();
+    const template = getTemplate('5');
+    template.isActive = false;
+
+    render(React.createElement(TemplateControlls, makeProps({ template, patchTemplate })));
+    userEvent.click(screen.getByRole('button', { name: new RegExp(formatMsg('templates.enable-template-button')) }));
+
+    expect(NotificationManager.warning).toHaveBeenCalledWith({
+      message: formatMsg('validation.task-performers-empty'),
+    });
+    expect(patchTemplate).not.toHaveBeenCalled();
   });
 });
 
