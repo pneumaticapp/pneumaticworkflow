@@ -48,6 +48,7 @@ const openByValidation = () => {
 describe('TemplateEntity', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    (useOpenOnValidationError as jest.Mock).mockReset();
   });
 
   it('marks the task form as opened by validation so it does not take over the scroll', () => {
@@ -80,5 +81,20 @@ describe('TemplateEntity', () => {
 
     expect(toggleIsOpenTask).not.toHaveBeenCalled();
     expect(getLastFormProps().isOpenedByValidation).toBe(false);
+  });
+
+  it('keeps isOpenedByValidation true when validation opens the task on initial mount', () => {
+    const toggleIsOpenTask = jest.fn();
+    (useOpenOnValidationError as jest.Mock).mockImplementation((_taskUuid: string | null, open: () => void) => {
+      React.useEffect(() => {
+        open();
+      }, []);
+    });
+
+    const { rerender } = render(<TemplateEntity {...makeProps({ toggleIsOpenTask, isTaskOpen: false })} />);
+    rerender(<TemplateEntity {...makeProps({ toggleIsOpenTask, isTaskOpen: true })} />);
+
+    expect(toggleIsOpenTask).toHaveBeenCalledTimes(1);
+    expect(getLastFormProps().isOpenedByValidation).toBe(true);
   });
 });

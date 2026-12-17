@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { usePrevious } from '../../../hooks/usePrevious';
 import { EMoveDirections } from '../../../types/workflow';
 import type { ITemplateEntity } from '../AddEntityButton';
 import { AddEntityButton, EEntityTitle } from '../AddEntityButton';
@@ -31,6 +32,7 @@ export function TemplateEntity({
 }: ITemplateEntityProps) {
   const [scrollTarget, setScrollTarget] = useState<TTaskFormPart>(null);
   const [isOpenedByValidation, setIsOpenedByValidation] = useState(false);
+  const prevIsTaskOpen = usePrevious(isTaskOpen);
 
   useOpenOnValidationError(task.uuid, () => {
     if (isTaskOpen) return;
@@ -40,8 +42,8 @@ export function TemplateEntity({
   });
 
   useEffect(() => {
-    if (!isTaskOpen) setIsOpenedByValidation(false);
-  }, [isTaskOpen]);
+    if (prevIsTaskOpen && !isTaskOpen) setIsOpenedByValidation(false);
+  }, [prevIsTaskOpen, isTaskOpen]);
 
   const renderAddWorkflowEntityButton = () => {
     const canAddDelay = task.number !== 1 && !task.delay;
