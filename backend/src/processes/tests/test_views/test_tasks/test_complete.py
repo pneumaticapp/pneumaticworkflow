@@ -4,14 +4,34 @@ from rest_framework import status
 from src.authentication.enums import AuthTokenType
 from src.authentication.services.guest_auth import GuestJWTAuthService
 from src.processes.enums import (
+    FieldRuleOperator,
+    FieldRuleType,
+    FieldSetRuleOperator,
+    FieldSetRuleType,
+    FieldType,
     OwnerRole,
     OwnerType,
     PerformerType,
-    TaskStatus, FieldType,
+    TaskStatus,
 )
-from src.processes.models.workflows.fields import TaskField
+from src.processes.models.workflows.fields import (
+    FieldRuleGroupAnd,
+    FieldRuleGroupOr,
+    FieldRuleSet,
+    TaskField,
+)
+from src.processes.models.workflows.fieldset import (
+    FieldSet,
+    FieldSetRule,
+    FieldSetRuleGroupAnd,
+    FieldSetRuleGroupOr,
+    FieldSetRuleSet,
+)
 from src.processes.models.workflows.task import TaskPerformer
 from src.processes.models.templates.owner import TemplateOwner
+from src.processes.services.exceptions import (
+    FieldRuleCheckServiceException,
+)
 from src.processes.services.workflow_action import (
     WorkflowActionService,
 )
@@ -25,6 +45,7 @@ from src.processes.tests.fixtures import (
     create_test_user,
     create_test_workflow, create_test_dataset,
 )
+from src.processes.messages.workflow import MSG_PW_0023
 from src.utils.validation import ErrorCode
 from src.permissions.enums import PermissionSource
 from src.processes.services.workflow_permissions import (
@@ -868,3 +889,1091 @@ def test_task_complete__template_starter_own_workflow__forbidden(api_client):
     # assert
     # Starter is not a performer, should be forbidden
     assert response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_complete__field_rule_check_service_exception__validation_error(
+    api_client,
+    mocker,
+):
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService.'
+        'complete_task_for_user',
+        side_effect=FieldRuleCheckServiceException(
+            field_api_name='score-field',
+            message='Score must be greater than 10',
+        ),
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {'score-field': '5'}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == 'Score must be greater than 10'
+    assert response.data['details']['api_name'] == 'score-field'
+
+
+def test_complete__field_rule_show_rule__updates_is_hidden(api_client):
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    source_field = TaskField.objects.create(
+        name='Choice',
+        api_name='choice-field',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    target_field = TaskField.objects.create(
+        name='Dependent Field',
+        api_name='dep-field',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_hidden=True,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=target_field,
+        name='Show dep when Choice is yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='ruleset-show-dep',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='group-or-dep',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='group-and-dep',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {source_field.api_name: 'yes'}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+    target_field.refresh_from_db()
+    assert target_field.is_hidden is False
+    source_field.refresh_from_db()
+    assert source_field.value == 'yes'
+
+
+def test_complete__required_field_on_next_step__not_blocked(api_client):
+
+    """ Required field on Step 2 does not block completing Step 1
+        when Step 1 has a Show ruleset. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=2)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-field',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task_1,
+        account=account,
+    )
+    hidden_field = TaskField.objects.create(
+        name='Hidden on Step1',
+        api_name='hidden-step1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task_1,
+        account=account,
+        is_hidden=True,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=hidden_field,
+        name='Show when trigger=yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='ruleset-show-hidden',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='group-or-hidden',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='group-and-hidden',
+    )
+    TaskField.objects.create(
+        name='Step2 Required',
+        api_name='step2-req',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task_2,
+        account=account,
+        is_required=True,
+        value='',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_1.id}/complete',
+        data={'output': {source_field.api_name: 'no'}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_complete__required_field_show_rule_visible__validation_error(
+    api_client,
+):
+
+    """ Required field on current task with Show rule that makes it
+        visible must still be validated (empty → 400). """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    required_field = TaskField.objects.create(
+        name='Must fill',
+        api_name='must-fill',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_required=True,
+        is_hidden=True,
+        value='',
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=required_field,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='ruleset-show-must',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='group-or-must',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='group-and-must',
+    )
+    api_client.token_authenticate(owner)
+
+    # act — trigger='show' makes required_field visible but it's empty
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {source_field.api_name: 'show'}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['details']['api_name'] == 'must-fill'
+
+
+def test_complete__required_field_show_rule_hidden__ok(api_client):
+
+    """ Required field on current task with Show rule that keeps it
+        hidden should not block task completion. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-h',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    required_field = TaskField.objects.create(
+        name='Must fill',
+        api_name='must-fill-h',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_required=True,
+        is_hidden=True,
+        value='',
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=required_field,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='ruleset-show-hidden',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='group-or-hidden',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='group-and-hidden',
+    )
+    api_client.token_authenticate(owner)
+
+    # act — trigger != 'show' → required_field stays hidden
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {source_field.api_name: 'no'}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_complete__required_field_show_rule_hidden_empty_str__ok(
+    api_client,
+):
+
+    """ Required field kept hidden by a Show rule does not block
+        completion when the client sends an empty string for it. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-h',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    required_field = TaskField.objects.create(
+        name='Must fill',
+        api_name='must-fill-h',
+        type=FieldType.STRING,
+        workflow=workflow,
+        task=task,
+        account=account,
+        is_required=True,
+        is_hidden=True,
+        value='',
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=required_field,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='ruleset-show-hidden',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='group-or-hidden',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='group-and-hidden',
+    )
+    api_client.token_authenticate(owner)
+
+    # act — trigger != 'show' → required_field stays hidden
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={
+            'output': {
+                source_field.api_name: 'no',
+                required_field.api_name: '',
+            },
+        },
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+    required_field.refresh_from_db()
+    assert required_field.is_hidden is True
+    assert required_field.value == ''
+    source_field.refresh_from_db()
+    assert source_field.value == 'no'
+
+
+def test_complete__required_field_key_omitted__validation_error(
+    api_client,
+):
+
+    """ Required field not sent in output at all must be caught
+        by server-side validation (API bypass). """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    TaskField.objects.create(
+        name='Must fill',
+        api_name='required-text',
+        type=FieldType.STRING,
+        is_required=True,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act — required field key is NOT included in output
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == MSG_PW_0023
+    assert response.data['details']['api_name'] == 'required-text'
+
+
+def test_complete__required_field_partial_output__validation_error(
+    api_client,
+):
+
+    """ Two fields on the task, one optional is sent, one required
+        is omitted — server must reject. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    TaskField.objects.create(
+        name='Optional note',
+        api_name='optional-note',
+        type=FieldType.STRING,
+        is_required=False,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    TaskField.objects.create(
+        name='Mandatory name',
+        api_name='mandatory-name',
+        type=FieldType.STRING,
+        is_required=True,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act — only optional field sent, required omitted
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {'optional-note': 'some text'}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == MSG_PW_0023
+    assert response.data['details']['api_name'] == 'mandatory-name'
+
+
+def test_complete__required_hidden_field_key_omitted__ok(
+    api_client,
+):
+
+    """ Hidden required field not sent in output must NOT block
+        task completion. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    TaskField.objects.create(
+        name='Hidden required',
+        api_name='hidden-req',
+        type=FieldType.STRING,
+        is_required=True,
+        is_hidden=True,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_complete__required_field_with_value__ok(
+    api_client,
+):
+
+    """ Required field that already has a value should not block
+        completion even when key is omitted from output. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    TaskField.objects.create(
+        name='Pre-filled',
+        api_name='prefilled-req',
+        type=FieldType.STRING,
+        is_required=True,
+        value='already set',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_complete__required_fieldset_field_omitted__validation_error(
+    api_client,
+):
+
+    """ Required field inside a FieldSet not sent in output
+        must also be caught by server-side validation. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        task=task,
+        name='Details',
+    )
+    TaskField.objects.create(
+        name='FS required',
+        api_name='fs-required',
+        type=FieldType.STRING,
+        is_required=True,
+        value='',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == MSG_PW_0023
+    assert response.data['details']['api_name'] == 'fs-required'
+
+
+def test_complete__required_field_before_sum_rule__validation_error(
+    api_client,
+):
+
+    """
+
+    BUG-OC regression: when both a required field is empty and
+    a sum rule would fail, the required-field error (MSG_PW_0023)
+    is returned — not the sum-rule error.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        task=task,
+        name='Allocation',
+    )
+    TaskField.objects.create(
+        name='Recipient',
+        api_name='recipient',
+        type=FieldType.STRING,
+        is_required=True,
+        value='',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    field_a = TaskField.objects.create(
+        name='Part A',
+        api_name='part-a',
+        type=FieldType.NUMBER,
+        value='30',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    field_b = TaskField.objects.create(
+        name='Part B',
+        api_name='part-b',
+        type=FieldType.NUMBER,
+        value='20',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    ruleset = FieldSetRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+    )
+    ruleset.fields.add(field_a, field_b)
+    group_or = FieldSetRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+    )
+    FieldSetRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        operator=FieldSetRuleOperator.SUM_EQUAL,
+        value='100',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert — required-field error, not sum error
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == MSG_PW_0023
+    assert response.data['details']['api_name'] == 'recipient'
+
+
+def test_complete__legacy_fieldset_rule_validated__validation_error(
+    api_client,
+):
+
+    """
+
+    BUG-OF regression: fieldsets with only deprecated FieldSetRule
+    (no FieldSetRuleSet) must still be validated on task completion.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        task=task,
+        name='Budget',
+    )
+    field_1 = TaskField.objects.create(
+        name='Part 1',
+        api_name='part-1',
+        type=FieldType.NUMBER,
+        value='30',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    field_2 = TaskField.objects.create(
+        name='Part 2',
+        api_name='part-2',
+        type=FieldType.NUMBER,
+        value='20',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    rule = FieldSetRule.objects.create(
+        account=account,
+        fieldset=fieldset,
+        type=FieldSetRuleType.SUM_EQUAL,
+        value='100',
+    )
+    field_1.rules.add(rule)
+    field_2.rules.add(rule)
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={'output': {}},
+    )
+
+    # assert — sum error from legacy FieldSetRule
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+
+
+def test_complete__fieldset_sum_equal_hidden_field__ok(api_client):
+
+    """ 5B: Task fieldset with SUM_EQUAL, one required number
+        field hidden by Show rule.  Hidden field excluded from
+        sum, sum of visible fields matches → 200. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-5b',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        task=task,
+        name='Allocation',
+    )
+    visible_field = TaskField.objects.create(
+        name='Visible part',
+        api_name='vis-part',
+        type=FieldType.NUMBER,
+        value='',
+        is_required=True,
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    hidden_field = TaskField.objects.create(
+        name='Hidden part',
+        api_name='hid-part',
+        type=FieldType.NUMBER,
+        value='',
+        is_required=True,
+        is_hidden=True,
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    ruleset = FieldSetRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+    )
+    ruleset.fields.add(visible_field, hidden_field)
+    group_or = FieldSetRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+    )
+    FieldSetRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        operator=FieldSetRuleOperator.SUM_EQUAL,
+        value='100',
+    )
+    show_ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=hidden_field,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=0,
+        api_name='show-hid-5b',
+    )
+    show_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=show_ruleset,
+        api_name='show-or-5b',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=show_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='show-and-5b',
+    )
+    api_client.token_authenticate(owner)
+
+    # act — trigger='no' → hidden_field stays hidden, sum = 100
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={
+            'output': {
+                source_field.api_name: 'no',
+                visible_field.api_name: 100,
+            },
+        },
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+    hidden_field.refresh_from_db()
+    assert hidden_field.is_hidden is True
+
+
+def test_complete__fieldset_sum_equal_show_reveals_field__error(
+    api_client,
+):
+
+    """ 5B: When Show reveals a hidden field, its value participates
+        in sum → 100+50=150 ≠ 100 → 400. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    source_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-5b-rev',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    fieldset = FieldSet.objects.create(
+        account=account,
+        workflow=workflow,
+        task=task,
+        name='Allocation',
+    )
+    visible_field = TaskField.objects.create(
+        name='Visible part',
+        api_name='vis-part-rev',
+        type=FieldType.NUMBER,
+        value='',
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    hidden_field = TaskField.objects.create(
+        name='Hidden part',
+        api_name='hid-part-rev',
+        type=FieldType.NUMBER,
+        value='',
+        is_required=True,
+        is_hidden=True,
+        workflow=workflow,
+        fieldset=fieldset,
+        account=account,
+    )
+    ruleset = FieldSetRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        fieldset=fieldset,
+    )
+    ruleset.fields.add(visible_field, hidden_field)
+    group_or = FieldSetRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+    )
+    FieldSetRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        operator=FieldSetRuleOperator.SUM_EQUAL,
+        value='100',
+    )
+    show_ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=hidden_field,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=0,
+        api_name='show-hid-5b-rev',
+    )
+    show_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=show_ruleset,
+        api_name='show-or-5b-rev',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=show_or,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='show-and-5b-rev',
+    )
+    api_client.token_authenticate(owner)
+
+    # act — trigger='show' → both visible, 100+50=150 ≠ 100
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={
+            'output': {
+                source_field.api_name: 'show',
+                visible_field.api_name: 100,
+                hidden_field.api_name: 50,
+            },
+        },
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+
+
+def test_complete__required_number_zero__ok(api_client):
+
+    """ Number = 0 is a valid value, not empty.
+        Required number field with value 0 must pass completion. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    number_field = TaskField.objects.create(
+        name='Amount',
+        api_name='amount-field',
+        type=FieldType.NUMBER,
+        value='',
+        is_required=True,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={
+            'output': {
+                number_field.api_name: 0,
+            },
+        },
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+    number_field.refresh_from_db()
+    assert number_field.value == '0'
+
+
+def test_complete__required_number_zero_show_hidden__ok(api_client):
+
+    """ Number = 0 on a visible required field + a hidden required
+        field with Show.  Both pass: 0 is valid, hidden is skipped. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+
+    trigger_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-n0',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    visible_number = TaskField.objects.create(
+        name='Visible Amount',
+        api_name='vis-amount',
+        type=FieldType.NUMBER,
+        value='',
+        is_required=True,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    hidden_number = TaskField.objects.create(
+        name='Hidden Amount',
+        api_name='hid-amount',
+        type=FieldType.NUMBER,
+        value='',
+        is_required=True,
+        is_hidden=True,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    show_ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=hidden_number,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=0,
+        api_name='show-hid-n0',
+    )
+    show_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=show_ruleset,
+        api_name='show-or-n0',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=show_or,
+        field=trigger_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='show-and-n0',
+    )
+    api_client.token_authenticate(owner)
+
+    # act — trigger='no', hidden stays hidden; visible gets 0
+    response = api_client.post(
+        f'/v2/tasks/{task.id}/complete',
+        data={
+            'output': {
+                trigger_field.api_name: 'no',
+                visible_number.api_name: 0,
+            },
+        },
+    )
+
+    # assert
+    assert response.status_code == status.HTTP_200_OK
+    visible_number.refresh_from_db()
+    assert visible_number.value == '0'
+    hidden_number.refresh_from_db()
+    assert hidden_number.is_hidden is True
