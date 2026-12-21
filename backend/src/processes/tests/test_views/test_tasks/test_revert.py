@@ -1,4 +1,5 @@
 import pytest
+from django.utils import timezone
 
 from src.authentication.enums import AuthTokenType
 from src.authentication.services.guest_auth import GuestJWTAuthService
@@ -2005,14 +2006,20 @@ def test_revert__skip_on_return_branch_3_and_active_branch__start_task_2(
         order=0,
     )
     rule_4 = Rule.objects.create(condition=condition_4)
-    for parent in (task_2, task_3):
-        Predicate.objects.create(
-            rule=rule_4,
-            operator=PredicateOperator.COMPLETED_OR_SKIPPED,
-            field_type=PredicateType.TASK,
-            field=parent.api_name,
-            value=None,
-        )
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_2.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_4.api_name,
+        value=None,
+    )
     send_new_task_notification_mock = mocker.patch(
         'src.processes.services.workflow_action.'
         'send_new_task_notification.delay',
@@ -2040,6 +2047,195 @@ def test_revert__skip_on_return_branch_3_and_active_branch__start_task_2(
         for call in send_new_task_notification_mock.call_args_list
     ]
     assert notified_tasks_ids == [task_2.id]
+
+
+def test_revert__unrelated_active_branch__validation_error(api_client):
+
+    """
+                 task_1
+                 /    \\
+            task_2    task_4   (active, the branch is not joined)
+    (skip on return)
+               |
+            task_3             (active, revert from)
+
+    task_2 is skipped on return and task_1 cannot be restarted
+    because its descendant task_4 is active: the return is not possible
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_2.skip_on_return = True
+    task_2.save(update_fields=['skip_on_return'])
+
+    # Task 4 starts after task 1 and is active
+    task_4.conditions.all().delete()
+    task_4.parents = [task_1.api_name]
+    task_4.status = TaskStatus.ACTIVE
+    task_4.date_started = task_3.date_started
+    task_4.date_first_started = task_3.date_first_started
+    task_4.save(
+        update_fields=[
+            'parents',
+            'status',
+            'date_started',
+            'date_first_started',
+        ],
+    )
+    condition_4 = Condition.objects.create(
+        task=task_4,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_4 = Rule.objects.create(condition=condition_4)
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == messages.MSG_PW_0096(task_2.name)
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.COMPLETED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.ACTIVE
+
+
+def test_revert__unrelated_active_branch__ok(api_client):
+
+    """
+     task_5 (completed)        task_1 (completed)
+           //                /      \\
+          ||   task_2 (completed)  task_4   (active, the branch is not joined)
+          \\  (skip on return)
+           \\      |
+             task_3  (active, revert from)
+
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=5,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_5 = workflow.tasks.get(number=5)
+    task_5.conditions.all().delete()
+    task_5.status = TaskStatus.COMPLETED
+    task_5.date_completed = timezone.now()
+    task_5.save()
+    task_5.conditions.all().delete()
+
+    task_3.conditions.all().delete()
+    task_3.parents = [task_2.api_name, task_5.api_name]
+    task_3.save()
+    condition_3 = Condition.objects.create(
+        task=task_3,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_3 = Rule.objects.create(condition=condition_3)
+    Predicate.objects.create(
+        rule=rule_3,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_2.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_3,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_5.api_name,
+        value=None,
+    )
+
+    task_2.skip_on_return = True
+    task_2.save(update_fields=['skip_on_return'])
+
+    # Task 4 starts after task 1 and is active
+    task_4.conditions.all().delete()
+    task_4.parents = [task_1.api_name]
+    task_4.status = TaskStatus.ACTIVE
+    task_4.date_started = task_3.date_started
+    task_4.date_first_started = task_3.date_first_started
+    task_4.save(
+        update_fields=[
+            'parents',
+            'status',
+            'date_started',
+            'date_first_started',
+        ],
+    )
+    condition_4 = Condition.objects.create(
+        task=task_4,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_4 = Rule.objects.create(condition=condition_4)
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.SKIPPED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.PENDING
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.ACTIVE
+    task_5.refresh_from_db()
+    assert task_5.status == TaskStatus.ACTIVE
 
 
 def test_revert__skip_on_return_branch_and_deep_branch__return_to_task_4(
@@ -2099,14 +2295,20 @@ def test_revert__skip_on_return_branch_and_deep_branch__return_to_task_4(
         order=0,
     )
     rule_5 = Rule.objects.create(condition=condition_5)
-    for parent in (task_2, task_4):
-        Predicate.objects.create(
-            rule=rule_5,
-            operator=PredicateOperator.COMPLETED_OR_SKIPPED,
-            field_type=PredicateType.TASK,
-            field=parent.api_name,
-            value=None,
-        )
+    Predicate.objects.create(
+        rule=rule_5,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_2.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_5,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_4.api_name,
+        value=None,
+    )
     api_client.token_authenticate(owner)
 
     # act

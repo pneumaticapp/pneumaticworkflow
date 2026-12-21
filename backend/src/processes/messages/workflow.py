@@ -198,3 +198,10 @@ MSG_PW_0094 = _(
 MSG_PW_0095 = _(
     'Only workflow owners can change this task',
 )
+MSG_PW_0096 = lambda task_name: format_lazy(
+    _(
+        'Unable return to "{task_name}" because it is skipped on return '
+        'and the task before it has active tasks in another branch.',
+    ),
+    task_name=task_name,
+)

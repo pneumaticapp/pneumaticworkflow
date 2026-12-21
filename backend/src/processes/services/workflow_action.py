@@ -803,15 +803,19 @@ class WorkflowActionService:
     def _active_descendant_exist(
         self,
         task: Task,
+        revert_from_tasks_ids: Optional[Iterable[int]] = None,
     ) -> bool:
 
         """ Return True if any task after the passed one is active
-            or delayed, except the tasks the workflow is returned from """
+            or delayed, except the tasks the workflow is returned from.
+            By default the tasks the current return is running from """
 
+        if revert_from_tasks_ids is None:
+            revert_from_tasks_ids = self._revert_from_tasks_ids
         query = GetActiveDescendantQuery(
             workflow_id=self.workflow.id,
             task_api_name=task.api_name,
-            revert_from_tasks_ids=self._revert_from_tasks_ids,
+            revert_from_tasks_ids=revert_from_tasks_ids,
         )
         return RawSqlExecutor.exists(*query.get_sql())
 
@@ -1523,14 +1527,41 @@ class WorkflowActionService:
                 return revert_to_task
         return None
 
+    def _get_available_revert_tasks(
+        self,
+        task: Task,
+        revert_from_tasks_ids: List[int],
+    ) -> Tuple[List[Task], bool]:
+
+        """ Return pair:
+            - previous tasks of the passed one the return can go to:
+              without active descendants, as in "_start_prev_tasks"
+            - marker, that indicates if all previous tasks are excluded
+              because of active descendants """
+
+        prev_tasks = list(task.get_revert_tasks())
+        available_tasks = [
+            prev_task for prev_task in prev_tasks
+            if not self._active_descendant_exist(
+                prev_task,
+                revert_from_tasks_ids=revert_from_tasks_ids,
+            )
+        ]
+        is_blocked = bool(prev_tasks) and not available_tasks
+        return available_tasks, is_blocked
+
     def _revert_is_possible(
         self,
         revert_to_tasks: Iterable[Task],
+        revert_from_tasks_ids: List[int],
         root_tasks: Optional[List[Task]] = None,
+        blocked_tasks: Optional[List[Task]] = None,
     ) -> bool:
 
         """ Return True if any task in the chain can be started on return.
-            Tasks without previous tasks are collected into "root_tasks" """
+            Tasks without previous tasks are collected into "root_tasks",
+            tasks whose previous tasks all have active descendants
+            are collected into "blocked_tasks" """
 
         if root_tasks is None:
             root_tasks = []
@@ -1546,11 +1577,20 @@ class WorkflowActionService:
             ):
                 return True
 
-            prev_revert_to_tasks = revert_to_task.get_revert_tasks()
+            prev_revert_to_tasks, is_blocked = (
+                self._get_available_revert_tasks(
+                    task=revert_to_task,
+                    revert_from_tasks_ids=revert_from_tasks_ids,
+                )
+            )
+            if is_blocked:
+                blocked_tasks.append(revert_to_task)
             if prev_revert_to_tasks:
                 revert_is_possible = self._revert_is_possible(
                     revert_to_tasks=prev_revert_to_tasks,
+                    revert_from_tasks_ids=revert_from_tasks_ids,
                     root_tasks=root_tasks,
+                    blocked_tasks=blocked_tasks,
                 )
                 if revert_is_possible:
                     return True
@@ -1561,6 +1601,7 @@ class WorkflowActionService:
     def _validate_revert_is_possible(
         self,
         revert_to_tasks: List[Task],
+        revert_from_tasks: List[Task],
     ):
 
         """ Return True if the workflow can return to any of the tasks
@@ -1569,7 +1610,9 @@ class WorkflowActionService:
         if not revert_to_tasks:
             raise exceptions.FirstTaskCannotBeReverted
 
+        revert_from_tasks_ids = [e.id for e in revert_from_tasks]
         root_tasks = []
+        blocked_tasks = []
         next_depth_revert_tasks_exists = False
         for revert_to_task in revert_to_tasks:
             action_method, _ = self.execute_conditions(revert_to_task)
@@ -1583,12 +1626,21 @@ class WorkflowActionService:
             ):
                 return True
 
-            next_depth_revert_to_tasks = revert_to_task.get_revert_tasks()
+            next_depth_revert_to_tasks, is_blocked = (
+                self._get_available_revert_tasks(
+                    task=revert_to_task,
+                    revert_from_tasks_ids=revert_from_tasks_ids,
+                )
+            )
+            if is_blocked:
+                blocked_tasks.append(revert_to_task)
             if next_depth_revert_to_tasks:
                 next_depth_revert_tasks_exists = True
                 revert_is_possible = self._revert_is_possible(
                     revert_to_tasks=next_depth_revert_to_tasks,
+                    revert_from_tasks_ids=revert_from_tasks_ids,
                     root_tasks=root_tasks,
+                    blocked_tasks=blocked_tasks,
                 )
                 if revert_is_possible:
                     return True
@@ -1608,6 +1660,10 @@ class WorkflowActionService:
         if next_depth_revert_tasks_exists:
             raise exceptions.RevertToSkippedTask(
                 messages.MSG_PW_0080(revert_to_tasks[0].name),
+            )
+        if blocked_tasks:
+            raise exceptions.RevertToSkippedTask(
+                messages.MSG_PW_0096(blocked_tasks[0].name),
             )
         raise exceptions.RevertToSkippedTask(
             messages.MSG_PW_0079(revert_to_tasks[0].name),
@@ -1761,8 +1817,12 @@ class WorkflowActionService:
         if not task_performers and not self.user.is_account_owner:
             raise exceptions.UserNotPerformer
 
+        revert_from_tasks = [revert_from_task]
         revert_to_tasks = list(revert_from_task.get_revert_tasks())
-        self._validate_revert_is_possible(revert_to_tasks)
+        self._validate_revert_is_possible(
+            revert_to_tasks=revert_to_tasks,
+            revert_from_tasks=revert_from_tasks,
+        )
 
         with transaction.atomic():
             # Need run after update revert_to_task task (and performers)
@@ -1787,7 +1847,7 @@ class WorkflowActionService:
                 auth_type=self.auth_type,
             )
             self._return_workflow_to_task(
-                revert_from_tasks=(revert_from_task,),
+                revert_from_tasks=revert_from_tasks,
                 revert_to_tasks=revert_to_tasks,
             )
 
