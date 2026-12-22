@@ -482,6 +482,7 @@ def test_create_task_field_rules__date_invalid_value__validation_error(
                                 {
                                     'name': 'Some name',
                                     'type': FieldRuleType.VALIDATOR,
+                                    'message': 'Date is invalid',
                                     'groups_or': [
                                         {
                                             'groups_and': [
