@@ -2911,3 +2911,117 @@ def test_get_clone__shared__emit_fieldset_cloned_only(mocker):
         source_fieldset=fieldset,
     )
     fieldset_created_mock.assert_not_called()
+
+
+def test_update_rulesets__duplicate_api_name__last_wins():
+
+    """
+
+    Two rulesets with the same api_name in one request.
+    The second must update the first instead of IntegrityError.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user, tasks_count=1)
+    fieldset = FieldsetTemplate.objects.create(
+        template=template,
+        account=account,
+        name='Fieldset',
+    )
+    service = FieldSetTemplateService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=fieldset,
+    )
+    rulesets_data = [
+        {
+            'api_name': 'ruleset-dup',
+            'message': 'first',
+            'order': 0,
+            'fields': [],
+            'groups_or': [],
+        },
+        {
+            'api_name': 'ruleset-dup',
+            'message': 'second',
+            'order': 1,
+            'fields': [],
+            'groups_or': [],
+        },
+    ]
+
+    # act
+    service.update_rulesets(rulesets_data=rulesets_data)
+
+    # assert
+    assert fieldset.rulesets.count() == 1
+    ruleset = fieldset.rulesets.first()
+    assert ruleset.api_name == 'ruleset-dup'
+    assert ruleset.message == 'second'
+    assert ruleset.order == 1
+
+
+def test__update_fields__duplicate_api_name__last_wins():
+
+    """
+
+    Two fields with the same api_name in one request.
+    The second must update the first instead of IntegrityError.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user, tasks_count=1)
+    fieldset = FieldsetTemplate.objects.create(
+        template=template,
+        account=account,
+        name='Fieldset',
+    )
+    service = FieldSetTemplateService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=fieldset,
+    )
+    fields_data = [
+        {
+            'name': 'Field First',
+            'type': FieldType.STRING,
+            'api_name': 'field-dup',
+            'is_required': False,
+            'is_hidden': False,
+            'description': '',
+            'default': '',
+            'order': 0,
+            'selections': [],
+            'dataset': None,
+        },
+        {
+            'name': 'Field Second',
+            'type': FieldType.STRING,
+            'api_name': 'field-dup',
+            'is_required': True,
+            'is_hidden': False,
+            'description': '',
+            'default': '',
+            'order': 1,
+            'selections': [],
+            'dataset': None,
+        },
+    ]
+
+    # act
+    service._update_fields(fields_data=fields_data)
+
+    # assert
+    assert fieldset.fields.count() == 1
+    field = fieldset.fields.first()
+    assert field.api_name == 'field-dup'
+    assert field.name == 'Field Second'
+    assert field.is_required is True

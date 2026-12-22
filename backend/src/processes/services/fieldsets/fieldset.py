@@ -319,6 +319,7 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
                     template_id=self.instance.template_id,
                     **field_data_dict,
                 )
+                existing_fields[field.api_name] = field
                 fields_api_names.add(field.api_name)
 
         self.instance.fields.exclude(api_name__in=fields_api_names).delete()
