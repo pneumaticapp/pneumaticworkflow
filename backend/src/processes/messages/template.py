@@ -337,3 +337,9 @@ MSG_PT_0079 = _(
     'You should set the "field" for a rule with the type "show".',
 )
 MSG_PT_0080 = _('The value must be a timestamp.')
+MSG_PT_0081 = lambda field: format_lazy(
+    _(
+        'Rule references a non-existent field "{field}".',
+    ),
+    field=field,
+)
