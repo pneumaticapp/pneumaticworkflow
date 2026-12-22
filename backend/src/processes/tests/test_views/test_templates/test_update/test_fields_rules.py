@@ -2468,6 +2468,7 @@ def test_update__validator_date_invalid_value__validation_error(
                                     'api_name': ruleset.api_name,
                                     'name': 'Some name',
                                     'type': FieldRuleType.VALIDATOR,
+                                    'message': 'Date is invalid',
                                     'groups_or': [
                                         {
                                             'api_name': group_or.api_name,

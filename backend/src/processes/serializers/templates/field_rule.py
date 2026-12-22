@@ -23,6 +23,7 @@ from src.processes.messages.template import (
     MSG_PT_0075,
     MSG_PT_0079,
     MSG_PT_0080,
+    MSG_PT_0082,
 )
 from src.processes.models.templates.fields import (
     FieldTemplateRuleGroupAnd,
@@ -369,6 +370,15 @@ class FieldTemplateRuleSetSerializer(
             'branch is true.'
         ),
     )
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if (
+            attrs.get('type') == FieldRuleType.VALIDATOR
+            and not attrs.get('message')
+        ):
+            raise ValidationError(MSG_PT_0082)
+        return attrs
 
     def to_internal_value(self, data):
         if isinstance(data, dict):

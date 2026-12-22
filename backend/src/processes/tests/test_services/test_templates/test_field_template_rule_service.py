@@ -19,6 +19,9 @@ from src.processes.models.templates.fields import (
 from src.processes.models.templates.fieldset import (
     FieldsetTemplate,
 )
+from src.processes.serializers.templates.field_rule import (
+    FieldTemplateRuleSetSerializer,
+)
 from src.processes.services.exceptions import (
     FieldTemplateRuleSetServiceException,
 )
@@ -2620,3 +2623,79 @@ def test__validate__source_field_exists__ok():
 
     # act — must not raise
     service._validate(group_and=group_and)
+
+
+def test__serializer_validate__validator_no_message__raises():
+
+    """
+
+    Validator ruleset without message must be rejected
+    by the serializer.
+
+    """
+
+    # arrange
+    data = {
+        'name': 'Check positive',
+        'type': FieldRuleType.VALIDATOR,
+        'message': '',
+        'order': 0,
+        'groups_or': [],
+    }
+    serializer = FieldTemplateRuleSetSerializer(data=data)
+
+    # act
+    is_valid = serializer.is_valid()
+
+    # assert
+    assert is_valid is False
+
+
+def test__serializer_validate__validator_with_message__ok():
+
+    """
+
+    Validator ruleset with message must pass validation.
+
+    """
+
+    # arrange
+    data = {
+        'name': 'Check positive',
+        'type': FieldRuleType.VALIDATOR,
+        'message': 'Value must be positive',
+        'order': 0,
+        'groups_or': [],
+    }
+    serializer = FieldTemplateRuleSetSerializer(data=data)
+
+    # act
+    is_valid = serializer.is_valid()
+
+    # assert
+    assert is_valid is True
+
+
+def test__serializer_validate__show_no_message__ok():
+
+    """
+
+    Show ruleset does not require message — must pass.
+
+    """
+
+    # arrange
+    data = {
+        'name': 'Show when yes',
+        'type': FieldRuleType.SHOW,
+        'message': '',
+        'order': 0,
+        'groups_or': [],
+    }
+    serializer = FieldTemplateRuleSetSerializer(data=data)
+
+    # act
+    is_valid = serializer.is_valid()
+
+    # assert
+    assert is_valid is True
