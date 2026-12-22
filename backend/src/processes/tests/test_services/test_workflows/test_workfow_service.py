@@ -1232,3 +1232,374 @@ def test_apply_field_rulesets__template_hidden_no_show__stays_hidden():
     visible_field.refresh_from_db()
     assert hidden_field.is_hidden is True
     assert visible_field.is_hidden is False
+
+
+def test_apply_field_rulesets__source_hidden__target_hidden():
+
+    """
+
+    Field B has Show rule "Show B when A = yes".
+    Field A is hidden → B must also be hidden
+    regardless of A's value.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    field_a = TaskField.objects.create(
+        name='Field A',
+        api_name='field-a',
+        type=FieldType.STRING,
+        value='yes',
+        is_hidden=True,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    field_b = TaskField.objects.create(
+        name='Field B',
+        api_name='field-b',
+        type=FieldType.STRING,
+        is_hidden=False,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=field_b,
+        name='Show B when A = yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-b',
+    )
+    group_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset,
+        api_name='gor-b',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=group_or,
+        field=field_a.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-b',
+    )
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    service.apply_field_rulesets()
+
+    # assert
+    field_b.refresh_from_db()
+    assert field_b.is_hidden is True
+
+
+def test_apply_field_rulesets__cascade_a_b_c__all_hidden():
+
+    """
+
+    Chain A → B → C:
+    Source = "no" → A hidden → B hidden → C hidden.
+    Cascade must work regardless of evaluation order.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    source_field = TaskField.objects.create(
+        name='Source',
+        api_name='source-1',
+        type=FieldType.STRING,
+        value='no',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    field_a = TaskField.objects.create(
+        name='Field A',
+        api_name='field-a',
+        type=FieldType.STRING,
+        value='a-val',
+        is_hidden=False,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    field_b = TaskField.objects.create(
+        name='Field B',
+        api_name='field-b',
+        type=FieldType.STRING,
+        value='b-val',
+        is_hidden=False,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    field_c = TaskField.objects.create(
+        name='Field C',
+        api_name='field-c',
+        type=FieldType.STRING,
+        is_hidden=False,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    ruleset_a = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=field_a,
+        name='Show A when source = yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-a',
+    )
+    gor_a = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset_a,
+        api_name='gor-a',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=gor_a,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-a',
+    )
+
+    ruleset_b = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=field_b,
+        name='Show B when A = a-val',
+        type=FieldRuleType.SHOW,
+        order=2,
+        api_name='rs-show-b',
+    )
+    gor_b = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset_b,
+        api_name='gor-b',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=gor_b,
+        field=field_a.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='a-val',
+        api_name='gand-b',
+    )
+
+    ruleset_c = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=field_c,
+        name='Show C when B = b-val',
+        type=FieldRuleType.SHOW,
+        order=3,
+        api_name='rs-show-c',
+    )
+    gor_c = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset_c,
+        api_name='gor-c',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=gor_c,
+        field=field_b.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='b-val',
+        api_name='gand-c',
+    )
+
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    service.apply_field_rulesets()
+
+    # assert
+    field_a.refresh_from_db()
+    field_b.refresh_from_db()
+    field_c.refresh_from_db()
+    assert field_a.is_hidden is True
+    assert field_b.is_hidden is True
+    assert field_c.is_hidden is True
+
+
+def test_apply_field_rulesets__cascade_source_met__all_visible():
+
+    """
+
+    Chain A → B → C with source = "yes":
+    all conditions met → all fields stay visible.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=1,
+    )
+    task = workflow.tasks.get(number=1)
+    source_field = TaskField.objects.create(
+        name='Source',
+        api_name='source-1',
+        type=FieldType.STRING,
+        value='yes',
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    field_a = TaskField.objects.create(
+        name='Field A',
+        api_name='field-a',
+        type=FieldType.STRING,
+        value='a-val',
+        is_hidden=False,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    field_b = TaskField.objects.create(
+        name='Field B',
+        api_name='field-b',
+        type=FieldType.STRING,
+        value='b-val',
+        is_hidden=False,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+    field_c = TaskField.objects.create(
+        name='Field C',
+        api_name='field-c',
+        type=FieldType.STRING,
+        is_hidden=False,
+        workflow=workflow,
+        task=task,
+        account=account,
+    )
+
+    ruleset_a = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=field_a,
+        name='Show A when source = yes',
+        type=FieldRuleType.SHOW,
+        order=1,
+        api_name='rs-show-a',
+    )
+    gor_a = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset_a,
+        api_name='gor-a',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=gor_a,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+        api_name='gand-a',
+    )
+
+    ruleset_b = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=field_b,
+        name='Show B when A = a-val',
+        type=FieldRuleType.SHOW,
+        order=2,
+        api_name='rs-show-b',
+    )
+    gor_b = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset_b,
+        api_name='gor-b',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=gor_b,
+        field=field_a.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='a-val',
+        api_name='gand-b',
+    )
+
+    ruleset_c = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=field_c,
+        name='Show C when B = b-val',
+        type=FieldRuleType.SHOW,
+        order=3,
+        api_name='rs-show-c',
+    )
+    gor_c = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=ruleset_c,
+        api_name='gor-c',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=gor_c,
+        field=field_b.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='b-val',
+        api_name='gand-c',
+    )
+
+    service = WorkflowService(
+        user=owner,
+        instance=workflow,
+    )
+
+    # act
+    service.apply_field_rulesets()
+
+    # assert
+    field_a.refresh_from_db()
+    field_b.refresh_from_db()
+    field_c.refresh_from_db()
+    assert field_a.is_hidden is False
+    assert field_b.is_hidden is False
+    assert field_c.is_hidden is False
