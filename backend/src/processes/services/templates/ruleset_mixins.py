@@ -48,6 +48,7 @@ class TemplateRulesetsMixin:
                 ruleset_api_names.add(ruleset_api_name)
             else:
                 ruleset = self.create_ruleset(ruleset_data)
+                existing_rulesets[ruleset.api_name] = ruleset
                 ruleset_api_names.add(ruleset.api_name)
         self.instance.rulesets.exclude(
             api_name__in=ruleset_api_names,
@@ -76,6 +77,7 @@ class RuleGroupsSyncMixin:
                     group_or=group_or,
                     group_and_data=group_and_data,
                 )
+                existing_groups_and[group_and.api_name] = group_and
             groups_and_api_names.add(group_and.api_name)
         group_or.groups_and.exclude(
             api_name__in=groups_and_api_names,
@@ -98,6 +100,7 @@ class RuleGroupsSyncMixin:
                 group_or = self._create_group_or(
                     group_or_data=group_or_data,
                 )
+                existing_groups_or[group_or.api_name] = group_or
             groups_or_api_names.add(group_or.api_name)
         self.instance.groups_or.exclude(
             api_name__in=groups_or_api_names,

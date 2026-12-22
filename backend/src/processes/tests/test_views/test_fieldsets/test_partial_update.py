@@ -312,6 +312,7 @@ def test_partial_update__fields_operator__ok(
                         'api_name': 'r-1',
                         'name': 'Ruleset',
                         'type': FieldRuleType.VALIDATOR,
+                        'message': 'Validation failed',
                         'order': 1,
                         'groups_or': [
                             {

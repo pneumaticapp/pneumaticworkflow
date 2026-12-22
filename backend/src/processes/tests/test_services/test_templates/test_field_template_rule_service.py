@@ -19,6 +19,9 @@ from src.processes.models.templates.fields import (
 from src.processes.models.templates.fieldset import (
     FieldsetTemplate,
 )
+from src.processes.serializers.templates.field_rule import (
+    FieldTemplateRuleSetSerializer,
+)
 from src.processes.services.exceptions import (
     FieldTemplateRuleSetServiceException,
 )
@@ -931,9 +934,16 @@ def test__update_group_and__field_in_payload__ok():
         operator=FieldRuleOperator.EQUAL,
         value='yes',
     )
-    new_field = 'field-2'
+    field_2 = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Field 2',
+        type=FieldType.STRING,
+        order=2,
+        api_name='field-2',
+    )
     group_and_data = {
-        'field': new_field,
+        'field': field_2.api_name,
     }
     service = FieldTemplateRuleSetService(
         user=user,
@@ -951,7 +961,7 @@ def test__update_group_and__field_in_payload__ok():
     # assert
     group_and.refresh_from_db()
     assert result == group_and
-    assert group_and.field == new_field
+    assert group_and.field == field_2.api_name
     assert group_and.operator == FieldRuleOperator.EQUAL
     assert group_and.value == 'yes'
 
@@ -1117,11 +1127,18 @@ def test__update_group_and__all_fields_in_payload__ok():
         operator=FieldRuleOperator.EQUAL,
         value='yes',
     )
-    new_field = 'field-2'
+    field_2 = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Field 2',
+        type=FieldType.STRING,
+        order=2,
+        api_name='field-2',
+    )
     operator = FieldRuleOperator.CONTAIN
     value = '10'
     group_and_data = {
-        'field': new_field,
+        'field': field_2.api_name,
         'operator': operator,
         'value': value,
         'value_type': FieldRuleValueType.GROUP,
@@ -1142,7 +1159,7 @@ def test__update_group_and__all_fields_in_payload__ok():
     # assert
     group_and.refresh_from_db()
     assert result == group_and
-    assert group_and.field == new_field
+    assert group_and.field == field_2.api_name
     assert group_and.operator == operator
     assert group_and.value == value
     assert group_and.value_type == FieldRuleValueType.GROUP
@@ -2493,3 +2510,192 @@ def test_partial_update__groups_or_is_not_none__ok(mocker):
     assert result == ruleset
     assert ruleset.order == order
     set_groups_or_mock.assert_called_once_with(groups_or_data=groups_or)
+
+
+def test__validate__source_field_not_found__raises():
+
+    """
+
+    Show rule references a field that does not exist
+    in the template. Must raise, not silently skip.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user)
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=1,
+        api_name='target-field',
+    )
+    ruleset = FieldTemplateRuleSet.objects.create(
+        field=target_field,
+        account=account,
+        template=template,
+        name='Show when ghost = yes',
+        type=FieldRuleType.SHOW,
+    )
+    group_or = FieldTemplateRuleGroupOr.objects.create(
+        ruleset=ruleset,
+        account=account,
+        template=template,
+    )
+    group_and = FieldTemplateRuleGroupAnd.objects.create(
+        group_or=group_or,
+        account=account,
+        template=template,
+        field='nonexistent-field',
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+    )
+    service = FieldTemplateRuleSetService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=ruleset,
+    )
+
+    # act & assert
+    with pytest.raises(FieldTemplateRuleSetServiceException):
+        service._validate(group_and=group_and)
+
+
+def test__validate__source_field_exists__ok():
+
+    """
+
+    Show rule references an existing field.
+    Validation must pass without error.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user)
+    source_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Source',
+        type=FieldType.STRING,
+        order=0,
+        api_name='source-field',
+    )
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=1,
+        api_name='target-field',
+    )
+    ruleset = FieldTemplateRuleSet.objects.create(
+        field=target_field,
+        account=account,
+        template=template,
+        name='Show when source = yes',
+        type=FieldRuleType.SHOW,
+    )
+    group_or = FieldTemplateRuleGroupOr.objects.create(
+        ruleset=ruleset,
+        account=account,
+        template=template,
+    )
+    group_and = FieldTemplateRuleGroupAnd.objects.create(
+        group_or=group_or,
+        account=account,
+        template=template,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+    )
+    service = FieldTemplateRuleSetService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=ruleset,
+    )
+
+    # act — must not raise
+    service._validate(group_and=group_and)
+
+
+def test__serializer_validate__validator_no_message__raises():
+
+    """
+
+    Validator ruleset without message must be rejected
+    by the serializer.
+
+    """
+
+    # arrange
+    data = {
+        'name': 'Check positive',
+        'type': FieldRuleType.VALIDATOR,
+        'message': '',
+        'order': 0,
+        'groups_or': [],
+    }
+    serializer = FieldTemplateRuleSetSerializer(data=data)
+
+    # act
+    is_valid = serializer.is_valid()
+
+    # assert
+    assert is_valid is False
+
+
+def test__serializer_validate__validator_with_message__ok():
+
+    """
+
+    Validator ruleset with message must pass validation.
+
+    """
+
+    # arrange
+    data = {
+        'name': 'Check positive',
+        'type': FieldRuleType.VALIDATOR,
+        'message': 'Value must be positive',
+        'order': 0,
+        'groups_or': [],
+    }
+    serializer = FieldTemplateRuleSetSerializer(data=data)
+
+    # act
+    is_valid = serializer.is_valid()
+
+    # assert
+    assert is_valid is True
+
+
+def test__serializer_validate__show_no_message__ok():
+
+    """
+
+    Show ruleset does not require message — must pass.
+
+    """
+
+    # arrange
+    data = {
+        'name': 'Show when yes',
+        'type': FieldRuleType.SHOW,
+        'message': '',
+        'order': 0,
+        'groups_or': [],
+    }
+    serializer = FieldTemplateRuleSetSerializer(data=data)
+
+    # act
+    is_valid = serializer.is_valid()
+
+    # assert
+    assert is_valid is True
