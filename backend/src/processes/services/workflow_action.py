@@ -1565,6 +1565,8 @@ class WorkflowActionService:
 
         if root_tasks is None:
             root_tasks = []
+        if blocked_tasks is None:
+            blocked_tasks = []
         for revert_to_task in revert_to_tasks:
             action_method, _ = self.execute_conditions(revert_to_task)
             if (
