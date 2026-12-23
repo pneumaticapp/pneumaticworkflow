@@ -104,3 +104,6 @@ MSG_FS_0020 = lambda values: format_lazy(
     values=values,
 )
 MSG_FS_0021 = _('Validation rule failed.')
+MSG_FS_0022 = _(
+    'A sum rule requires at least one field.',
+)

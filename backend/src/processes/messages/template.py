@@ -346,3 +346,6 @@ MSG_PT_0081 = lambda field: format_lazy(
     ),
     field=field,
 )
+MSG_PT_0083 = _(
+    'A Show rule cannot reference its own field.',
+)
