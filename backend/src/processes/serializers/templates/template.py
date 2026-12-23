@@ -32,6 +32,7 @@ from src.generics.mixins.serializers import (
 from src.generics.validators import NoSchemaURLValidator
 from src.processes.consts import TEMPLATE_NAME_LENGTH
 from src.processes.enums import (
+    FieldRuleType,
     OwnerRole,
     OwnerType,
     PerformerType,
@@ -765,8 +766,12 @@ class TemplateSerializer(
             .values_list('api_name', flat=True),
         )
         for group_and in groups_and:
-            target_field = group_and.group_or.ruleset.field
-            if group_and.field == target_field.api_name:
+            ruleset = group_and.group_or.ruleset
+            target_field = ruleset.field
+            if (
+                ruleset.type == FieldRuleType.SHOW
+                and group_and.field == target_field.api_name
+            ):
                 self.raise_validation_error(
                     message=messages.MSG_PT_0083,
                 )

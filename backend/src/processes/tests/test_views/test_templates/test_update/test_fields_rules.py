@@ -3104,6 +3104,93 @@ def test_update__show_nonexistent_field__validation_error(
     assert response.data['message'] == MSG_PT_0081(field='nonexistent-field')
 
 
+def test_update__validator_own_field__ok(mocker, api_client):
+
+    """ Validator rule may explicitly reference its own field """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user, is_active=True, tasks_count=1)
+    task = template.tasks.first()
+    kickoff = template.kickoff_instance
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.template_updated',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.put(
+        f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'name': template.name,
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {
+                'id': kickoff.id,
+                'fields': [
+                    {
+                        'name': 'Field A',
+                        'type': FieldType.STRING,
+                        'order': 1,
+                        'api_name': 'field-a',
+                        'rulesets': [
+                            {
+                                'name': 'Value must be yes',
+                                'type': FieldRuleType.VALIDATOR,
+                                'message': 'Value is invalid',
+                                'order': 1,
+                                'groups_or': [
+                                    {
+                                        'groups_and': [
+                                            {
+                                                'field': 'field-a',
+                                                'operator': (
+                                                    FieldRuleOperator.EQUAL
+                                                ),
+                                                'value': 'yes',
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            'tasks': [
+                {
+                    'id': task.id,
+                    'api_name': task.api_name,
+                    'number': task.number,
+                    'name': task.name,
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 200
+    ruleset_data = response.data['kickoff']['fields'][0]['rulesets'][0]
+    assert ruleset_data['type'] == FieldRuleType.VALIDATOR
+    group_and_data = ruleset_data['groups_or'][0]['groups_and'][0]
+    assert group_and_data['field'] == 'field-a'
+
+
 def test_update__show_self_reference__validation_error(
     mocker,
     api_client,
