@@ -115,7 +115,11 @@ class TestAnalyticService:
         # assert
         assert result is False
 
-    def test__private_track__sent(self, mocker):
+    def test__private_track__sent(
+        self,
+        mocker,
+        django_capture_on_commit_callbacks,
+    ):
 
         # arrange
         data = {'value': 'test'}
@@ -128,7 +132,8 @@ class TestAnalyticService:
         )
 
         # act
-        result = AnalyticService._track(**data)
+        with django_capture_on_commit_callbacks(execute=True):
+            result = AnalyticService._track(**data)
 
         # assert
         assert result is True
@@ -138,6 +143,7 @@ class TestAnalyticService:
     def test__private_track__skip_condition__not_sent(
         self,
         mocker,
+        django_capture_on_commit_callbacks,
     ):
 
         # arrange
@@ -151,7 +157,8 @@ class TestAnalyticService:
         )
 
         # act
-        result = AnalyticService._track(**data)
+        with django_capture_on_commit_callbacks(execute=True):
+            result = AnalyticService._track(**data)
 
         # assert
         assert result is False
