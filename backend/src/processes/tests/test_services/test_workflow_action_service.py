@@ -12515,6 +12515,159 @@ def test__raise_if_return_failed__root_not_skip_on_return__raise_0079():
     assert ex.value.message == messages.MSG_PW_0079(task_1.name)
 
 
+def test__raise_if_return_failed__parent_active__ok():
+
+    """ Not started task, active parent """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._return_result = ReturnResult(
+        started_tasks_ids={task_1.id},
+        not_started_tasks=[task_3],
+    )
+
+    # act
+    result = service._raise_if_return_failed(revert_to_tasks=[task_3])
+
+    # assert
+    assert result is None
+
+
+def test__raise_if_return_failed__parent_delayed__ok():
+
+    """ Not started task, delayed parent """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_2.status = TaskStatus.DELAYED
+    task_2.save(update_fields=['status'])
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._return_result = ReturnResult(
+        started_tasks_ids={task_1.id},
+        not_started_tasks=[task_3],
+    )
+
+    # act
+    result = service._raise_if_return_failed(revert_to_tasks=[task_3])
+
+    # assert
+    assert result is None
+
+
+def test__raise_if_return_failed__second_not_started_failed__raise_0097():
+
+    """ Second not started task fails """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=2,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_4.parents = [task_1.api_name]
+    task_4.save(update_fields=['parents'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._return_result = ReturnResult(
+        started_tasks_ids={task_2.id},
+        not_started_tasks=[task_3, task_4],
+    )
+
+    # act
+    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
+        service._raise_if_return_failed(revert_to_tasks=[task_3, task_4])
+
+    # assert
+    assert ex.value.message == messages.MSG_PW_0097(task_4.name)
+
+
+def test__raise_if_return_failed__many_root_skip_on_return__raise_0092():
+
+    """ All roots skip on return """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=3)
+    task_1 = workflow.tasks.get(number=1)
+    task_1.skip_on_return = True
+    task_1.save(update_fields=['skip_on_return'])
+    task_2 = workflow.tasks.get(number=2)
+    task_2.skip_on_return = True
+    task_2.parents = []
+    task_2.save(update_fields=['skip_on_return', 'parents'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._return_result = ReturnResult(root_tasks=[task_1, task_2])
+
+    # act
+    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
+        service._raise_if_return_failed(revert_to_tasks=[task_1, task_2])
+
+    # assert
+    assert ex.value.message == messages.MSG_PW_0092(task_1.name)
+
+
+def test__raise_if_return_failed__one_root_not_skip_on_return__raise_0079():
+
+    """ One root does not skip on return """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=3)
+    task_1 = workflow.tasks.get(number=1)
+    task_1.skip_on_return = True
+    task_1.save(update_fields=['skip_on_return'])
+    task_2 = workflow.tasks.get(number=2)
+    task_2.parents = []
+    task_2.save(update_fields=['parents'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._return_result = ReturnResult(root_tasks=[task_1, task_2])
+
+    # act
+    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
+        service._raise_if_return_failed(revert_to_tasks=[task_1, task_2])
+
+    # assert
+    assert ex.value.message == messages.MSG_PW_0079(task_1.name)
+
+
+def test__raise_if_return_failed__empty_result__raise_0079():
+
+    """ Nothing collected """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=3)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    service._return_result = ReturnResult()
+
+    # act
+    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
+        service._raise_if_return_failed(revert_to_tasks=[task_1, task_2])
+
+    # assert
+    assert ex.value.message == messages.MSG_PW_0079(task_1.name)
+
+
 @pytest.mark.parametrize('check_result', (True, False))
 def test__return_workflow_to_task__nothing_started__check_by_flag(
     mocker,
