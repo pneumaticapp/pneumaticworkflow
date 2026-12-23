@@ -1,9 +1,10 @@
+from datetime import datetime, timedelta
 import contextlib
-from datetime import datetime
 from typing import Callable, Iterable, List, Optional, Set, Tuple
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models.query import QuerySet
 from django.utils import timezone
 from django.db.models import Q
 
@@ -24,6 +25,7 @@ from src.notifications.tasks import (
     send_resumed_workflow_notification,
     send_completed_workflow_notification,
 )
+from src.processes.entities import ReturnResult
 from src.processes.enums import (
     ConditionAction,
     DirectlyStatus,
@@ -41,7 +43,10 @@ from src.processes.models.workflows.task import (
 )
 from src.processes.models.workflows.fields import TaskField
 from src.processes.models.workflows.workflow import Workflow
-from src.processes.queries import GetTaskPerformersQuery
+from src.processes.queries import (
+    GetActiveDescendantQuery,
+    GetTaskPerformersQuery,
+)
 from src.storage.utils import reassign_restricted_permissions_for_task
 from src.processes.services import exceptions
 from src.processes.services.condition_check.service import (
@@ -97,6 +102,14 @@ class WorkflowActionService:
         self.is_superuser = is_superuser
         self.auth_type = auth_type
         self.sync = sync
+        # Ids of the tasks the workflow is returned from during a return.
+        # They are not considered active descendants of parent tasks.
+        self._revert_from_tasks_ids = None
+        # Ids of the tasks whose condition action is already run
+        # during a return, so each task is processed only once.
+        self._returned_tasks_ids = set()
+        # Collected during a return to find out whether it succeeded.
+        self._return_result = ReturnResult()
 
     @staticmethod
     def _get_incompleted_performers_users(
@@ -157,33 +170,15 @@ class WorkflowActionService:
         with transaction.atomic():
             self.workflow.status = WorkflowStatus.DELAYED
             self.workflow.save(update_fields=['status'])
-            now = timezone.now()
-            duration = date - now
+            start_date = timezone.now()
+            duration = date - start_date
             delay = None  # Crutch
             for task in self.workflow.tasks.active():
-                task.status = TaskStatus.DELAYED
-                task.save(update_fields=['status'])
-                delay = task.get_active_delay()
-
-                if delay:
-                    delay.directly_status = DirectlyStatus.CREATED
-                    delay.duration = duration
-                    delay.start_date = now
-                    delay.save(
-                        update_fields=[
-                            'duration',
-                            'start_date',
-                            'directly_status',
-                        ],
-                    )
-                else:
-                    delay = Delay.objects.create(
-                        task=task,
-                        duration=duration,
-                        start_date=now,
-                        directly_status=DirectlyStatus.CREATED,
-                        workflow=self.workflow,
-                    )
+                delay = self._create_delay_task(
+                    task=task,
+                    duration=duration,
+                    start_date=start_date,
+                )
                 recipients = self._get_incompleted_recipients(
                     task=task,
                     user_type=UserType.USER,
@@ -323,12 +318,11 @@ class WorkflowActionService:
     def _complete_workflow(self):
 
         """ Set the workflow DONE: end delays, drop guest access,
-            reset urgency, send notification and webhook """
+            reset urgency, remove active tasks from performers lists,
+            send notification and webhook """
 
         for task in self.workflow.tasks.delayed():
-            delay = task.get_active_delay()
-            delay.end_date = timezone.now()
-            delay.save(update_fields=['end_date'])
+            self._end_delay_task(task)
             task.status = TaskStatus.ACTIVE
             task.save(update_fields=['status'])
 
@@ -346,6 +340,16 @@ class WorkflowActionService:
         self.workflow.status = WorkflowStatus.DONE
         self.workflow.date_completed = timezone.now()
         self.workflow.save(update_fields=update_fields)
+        for task in self.workflow.tasks.active():
+            recipients = self._get_incompleted_recipients(
+                task=task,
+                user_type=UserType.USER,
+            )
+            send_task_deleted_notification.delay(
+                task_id=task.id,
+                recipients=recipients,
+                account_id=task.account_id,
+            )
         if self.workflow.completion_notification:
             send_completed_workflow_notification.delay(
                 logging=self.account.log_api_requests,
@@ -373,28 +377,23 @@ class WorkflowActionService:
             auth_type=self.auth_type,
             workflow=self.workflow,
         )
-        for task in self.workflow.tasks.active():
-            recipients = self._get_incompleted_recipients(
-                task=task,
-                user_type=UserType.USER,
-            )
-            send_task_deleted_notification.delay(
-                task_id=task.id,
-                recipients=recipients,
-                account_id=task.account_id,
-            )
 
     def end_process(
         self,
         task: Task,
         by_condition: bool = False,
         by_complete_task: bool = False,
+        is_returned: bool = False,
         **kwargs,
     ):
 
         """ Complete the workflow and write the event
-            matching the reason: condition, last task or force """
+            matching the reason: condition, last task or force.
+            On return the task is reset to pending """
 
+        if is_returned:
+            self._reset_delay(task)
+            self._reset_task_to_pending(task)
         if by_condition:
             self._complete_workflow()
             WorkflowEventService.workflow_ended_by_condition_event(
@@ -434,29 +433,54 @@ class WorkflowActionService:
         self,
         task: Task,
         is_returned: bool = False,
+        performers: bool = True,
+        task_prepared: bool = False,
         **kwargs,
     ):
 
-        """ Skip the task. On return go back to the parent tasks,
-            otherwise start the next tasks """
+        """ Skip the task. On return go back to the parent tasks
+            and set the task pending if any parent is restarted,
+            otherwise skipped: the parents are not restarted because
+            their other branch is in progress, so the task must not
+            be started by the next tasks. A returned task without
+            parents is set skipped, the next tasks are started
+            by "_return_workflow_to_task". Out of return set it skipped
+            and start the next tasks.
+            performers=False writes the "skipped, no performers" event.
+            task_prepared=True means the fields values are already
+            inserted by "_resolve_start_action" """
 
-        task_service = TaskService(
-            instance=task,
-            user=self.user or self.workflow.account.get_owner(),
-        )
-        fields_values = self.workflow.get_fields_markdown_values()
-        task_service.insert_fields_values(fields_values=fields_values)
-
-        WorkflowEventService.task_skip_event(task)
-        AuditEventService.task_skip(task=task)
+        if is_returned:
+            self._end_delay_task(task)
+        if not task_prepared:
+            self._prepare_task_fields(task)
+        if performers:
+            WorkflowEventService.task_skip_event(task)
+            AuditEventService.task_skip(task=task)
+        else:
+            WorkflowEventService.task_skip_no_performers_event(task)
+            AuditEventService.task_skip_no_performers(task=task)
         if is_returned and task.parents:
             task.status = TaskStatus.PENDING
             task.save(update_fields=['status'])
             self._start_prev_tasks(task)
+            # No parent is restarted or set pending: their other branch
+            # is in progress, a pending task would be started
+            # by the next tasks
+            if not self._get_parent_tasks(task).exclude(
+                status__in=(TaskStatus.COMPLETED, TaskStatus.SKIPPED),
+            ).exists():
+                task.status = TaskStatus.SKIPPED
+                task.save(update_fields=['status'])
         else:
             task.status = TaskStatus.SKIPPED
             task.save(update_fields=['status'])
-            self._start_next_tasks(parent_task=task)
+            # On return the next tasks are started by
+            # "_return_workflow_to_task" after the end workflow actions
+            if is_returned:
+                self._return_result.root_tasks.append(task)
+            else:
+                self._start_next_tasks(parent_task=task)
 
     def _execute_skip_conditions(
         self,
@@ -522,6 +546,64 @@ class WorkflowActionService:
             return self.start_task, False
         # Start task condition not passed - task continues to wait
         return None, False
+
+    def _task_is_skipped(
+        self,
+        task: Task,
+        performers_users: List[dict],
+        is_returned: bool,
+    ) -> bool:
+
+        """ Return True if the task must be skipped instead of started:
+            "skip on return" on return, no performers
+            or the "skip for starter" rule """
+
+        if is_returned and task.skip_on_return:
+            return True
+
+        if not performers_users:
+            return True
+
+        if (  # noqa: SIM103
+            task.skip_for_starter
+            and not self.workflow.is_external
+            and self._is_task_skipped_for_starter(
+                task=task,
+                performers_user_ids={user['id'] for user in performers_users},
+            )
+        ):
+            return True
+        return False
+
+    def _resolve_start_action(
+        self,
+        task: Task,
+        action_method: Callable,
+        by_condition: bool,
+        is_returned: bool = False,
+    ) -> Tuple[Callable, dict]:
+
+        """ Return the action to run and its kwargs.
+            For "start_task" prepare the task and replace the action
+            with "skip_task" if the task must be skipped instead
+            of started (see "_task_is_skipped") """
+
+        if action_method.__name__ != ConditionAction.START_TASK:
+            return action_method, {'by_condition': by_condition}
+
+        self._prepare_task_fields(task)
+        performers_users = self._prepare_task_performers(task)
+        if self._task_is_skipped(
+            task=task,
+            performers_users=performers_users,
+            is_returned=is_returned,
+        ):
+            return self.skip_task, {
+                'by_condition': False,
+                'performers': bool(performers_users),
+                'task_prepared': True,
+            }
+        return action_method, {'by_condition': by_condition}
 
     def start_workflow(self):
 
@@ -592,10 +674,7 @@ class WorkflowActionService:
         task_start_event_already_exist = (
             not is_returned and bool(task.date_started)
         )
-        delay = task.get_active_delay()
-        if delay:
-            delay.end_date = timezone.now()
-            delay.save(update_fields=['end_date'])
+        self._end_delay_task(task)
         task_service = TaskService(
             instance=task,
             user=self.user,
@@ -648,11 +727,14 @@ class WorkflowActionService:
                 and task.require_completion_by_all
                 and task.can_be_completed()
             ):
-                self._task_skip_for_starter(
+                self.skip_task(
                     task=task,
                     is_returned=is_returned,
+                    task_prepared=True,
                 )
                 return
+        if is_returned:
+            self._return_result.started_tasks_ids.add(task.id)
 
         # if task force snoozed then start task event already exists
         # but if task returned then
@@ -739,31 +821,77 @@ class WorkflowActionService:
             GuestJWTAuthService.delete_task_guest_cache(
                 task_id=task_id,
             )
-        self._start_next_tasks()
+        if not is_returned:
+            self._start_next_tasks()
 
-    def _get_parent_tasks(self, task: Task):
+    def _get_parent_tasks(
+        self,
+        task: Task,
+        status: Optional[List[str]] = None,
+    ) -> QuerySet[Task]:
 
         """ Return the task parents in the current workflow """
 
-        return Task.objects.filter(
+        qst = Task.objects.filter(
             api_name__in=task.parents,
             workflow_id=self.workflow.id,
         )
+        if status:
+            qst = qst.filter(status__in=status)
+        return qst
+
+    def _active_descendant_exist(self, task: Task) -> bool:
+
+        """ Return True if any task after the passed one is active
+            or delayed, except the tasks the workflow is returned from """
+
+        query = GetActiveDescendantQuery(
+            workflow_id=self.workflow.id,
+            task_api_name=task.api_name,
+            revert_from_tasks_ids=self._revert_from_tasks_ids,
+        )
+        return RawSqlExecutor.exists(*query.get_sql())
+
+    def _reset_not_started_task(self, task: Task):
+
+        """ Set the task with not passed start condition pending
+            and continue the return to its parent tasks """
+
+        self._reset_delay(task)
+        self._reset_task_to_pending(task)
+        self._deactivate_task(parent_task=task)
+        self._return_result.not_started_tasks.append(task)
+        if task.parents:
+            self._start_prev_tasks(task)
+        else:
+            self._return_result.root_tasks.append(task)
 
     def _start_prev_tasks(
         self,
         child_task: Task,
     ):
 
-        """ Run condition actions of the parent tasks in return mode """
+        """ Run condition actions of the parent tasks in return mode. """
 
-        for task in self._get_parent_tasks(child_task):
-            action_method, _ = self.execute_conditions(task)
-            if action_method:
-                action_method(
-                    task=task,
-                    is_returned=True,
-                )
+        parent_tasks = self._get_parent_tasks(child_task)
+        return_to_tasks = [
+            task for task in parent_tasks
+            if not self._active_descendant_exist(task)
+        ]
+        if return_to_tasks:
+            self._return_result.went_deeper = True
+        else:
+            self._return_result.root_tasks.append(child_task)
+            if parent_tasks:
+                self._return_result.blocked_tasks.append(child_task)
+        actions, not_started_tasks = self._get_return_actions(
+            return_to_tasks,
+        )
+        for task in not_started_tasks:
+            if task.id in self._returned_tasks_ids:
+                continue
+            self._reset_not_started_task(task)
+        self._run_return_actions(actions)
 
     def _start_next_tasks(
         self,
@@ -771,17 +899,23 @@ class WorkflowActionService:
     ):
 
         """ Run the action of the first pending task whose conditions
-            allow it, or end the workflow when nothing is left """
+            allow it, or end the workflow when nothing is left:
+            by the completed parent task or force if there is none """
 
-        by_complete_task = parent_task and parent_task.is_completed
+        by_complete_task = bool(parent_task and parent_task.is_completed)
         if self.workflow.tasks.pending().exists():
             for task in self.workflow.tasks.pending():
                 action_method, by_condition = self.execute_conditions(task)
                 if action_method:
+                    action_method, action_kwargs = self._resolve_start_action(
+                        task=task,
+                        action_method=action_method,
+                        by_condition=by_condition,
+                    )
                     action_method(
                         task=task,
-                        by_condition=by_condition,
                         by_complete_task=by_complete_task,
+                        **action_kwargs,
                     )
                     # Since the task status has changed,
                     # the next task in the cycle may have an outdated status.
@@ -789,10 +923,65 @@ class WorkflowActionService:
                     break
         else:  # noqa: PLR5501
             if not self.workflow.tasks.apd_status().exists():
-                self.end_process(
-                    task=parent_task,
-                    by_complete_task=by_complete_task,
+                if by_complete_task:
+                    self.end_process(task=parent_task, by_complete_task=True)
+                else:
+                    self.force_complete_workflow()
+
+    def _get_return_actions(
+        self,
+        tasks: Iterable[Task],
+    ) -> Tuple[List[Tuple[Callable, Task, dict]], List[Task]]:
+
+        """ Return pair:
+            - condition actions of the tasks in return mode, ordered as
+              started tasks, skipped tasks (by condition or
+              by "_task_is_skipped"), end workflow
+            - the tasks whose start condition is not passed
+
+            The tasks to start are prepared and checked for skip
+            by "_resolve_start_action" """
+
+        end_actions = []
+        start_actions = []
+        skip_actions = []
+        not_started_tasks = []
+        for task in tasks:
+            action_method, by_condition = self.execute_conditions(task)
+            if action_method is None:
+                not_started_tasks.append(task)
+            else:
+                action_method, action_kwargs = self._resolve_start_action(
+                    task=task,
+                    action_method=action_method,
+                    by_condition=by_condition,
+                    is_returned=True,
                 )
+                action = (action_method, task, action_kwargs)
+                if action_method.__name__ == ConditionAction.END_WORKFLOW:
+                    end_actions.append(action)
+                elif action_method.__name__ == ConditionAction.SKIP_TASK:
+                    skip_actions.append(action)
+                else:
+                    start_actions.append(action)
+        return start_actions + skip_actions + end_actions, not_started_tasks
+
+    def _run_return_actions(
+        self,
+        actions: Iterable[Tuple[Callable, Task, dict]],
+    ):
+
+        """ Run the actions in return mode. Each task is processed
+            once per return, the rest is not run once the workflow
+            is completed """
+
+        for action_method, task, action_kwargs in actions:
+            if task.id in self._returned_tasks_ids:
+                continue
+            self._returned_tasks_ids.add(task.id)
+            action_method(task=task, is_returned=True, **action_kwargs)
+            if self.workflow.is_completed:
+                break
 
     def update_tasks_status(self):
 
@@ -803,7 +992,12 @@ class WorkflowActionService:
             action_method, _ = self.execute_conditions(task)
             if action_method is not None:
                 if task.is_pending:
-                    action_method(task=task)
+                    action_method, action_kwargs = self._resolve_start_action(
+                        task=task,
+                        action_method=action_method,
+                        by_condition=False,
+                    )
+                    action_method(task=task, **action_kwargs)
                 elif task.is_active or task.is_delayed:
                     if action_method.__name__ == ConditionAction.START_TASK:
                         if task.is_delayed:
@@ -823,7 +1017,7 @@ class WorkflowActionService:
         ):
             self._complete_workflow()
 
-    def delay_task(self, task: Task, delay: Delay):
+    def _start_delay_task(self, task: Task, delay: Delay):
 
         """ Set the task delayed and start the delay countdown """
 
@@ -838,42 +1032,71 @@ class WorkflowActionService:
         )
         AuditEventService.task_delay(task=task)
 
-    def _task_skip_for_starter(
+    def _create_delay_task(
         self,
         task: Task,
-        is_returned: bool,
-    ):
+        duration: timedelta,
+        start_date: datetime,
+    ) -> Delay:
 
-        """ Skip the task by the "skip for starter" rule """
+        task.status = TaskStatus.DELAYED
+        task.save(update_fields=['status'])
+        delay = task.get_active_delay()
 
-        WorkflowEventService.task_skip_event(task)
-        AuditEventService.task_skip(task=task)
-        if is_returned and task.parents:
-            task.status = TaskStatus.PENDING
-            task.save(update_fields=['status'])
-            self._start_prev_tasks(task)
+        if delay:
+            delay.directly_status = DirectlyStatus.CREATED
+            delay.duration = duration
+            delay.start_date = start_date
+            delay.save(
+                update_fields=[
+                    'duration',
+                    'start_date',
+                    'directly_status',
+                ],
+            )
         else:
-            task.status = TaskStatus.SKIPPED
-            task.save(update_fields=['status'])
-            self._start_next_tasks(parent_task=task)
+            delay = Delay.objects.create(
+                task=task,
+                duration=duration,
+                start_date=start_date,
+                directly_status=DirectlyStatus.CREATED,
+                workflow=self.workflow,
+            )
+        return delay
 
-    def _task_skip_no_performers(
+    def _end_delay_task(
         self,
         task: Task,
-        is_returned: bool,
+        delay: Optional[Delay] = None,
     ):
 
-        """ Skip the task without performers and move
-            to the previous or next tasks """
+        delay = delay or task.get_active_delay()
+        if delay:
+            delay.end_date = timezone.now()
+            delay.save(update_fields=['end_date'])
 
-        WorkflowEventService.task_skip_no_performers_event(task)
-        AuditEventService.task_skip_no_performers(task=task)
-        task.status = TaskStatus.SKIPPED
-        task.save(update_fields=('status',))
-        if is_returned:
-            self._start_prev_tasks(task)
+    def _reset_delay(self, task: Task):
+        if task.is_delayed:
+            delay = task.get_active_delay()
+            if delay:
+                if delay.directly_status == DirectlyStatus.NO_STATUS:
+                    # Reset delay from template
+                    delay.estimated_end_date = None
+                    delay.start_date = None
+                    delay.end_date = None
+                    delay.save()
+                else:
+                    # Reset directly created delay
+                    self._end_delay_task(task=task, delay=delay)
         else:
-            self._start_next_tasks(parent_task=task)
+            # Reset delay from template
+            task.delay_set.filter(
+                directly_status=DirectlyStatus.NO_STATUS,
+            ).update(
+                start_date=None,
+                end_date=None,
+                estimated_end_date=None,
+            )
 
     def _complete_task_for_starter(
         self,
@@ -992,12 +1215,9 @@ class WorkflowActionService:
                 self.check_delay_workflow()
             return False
 
-        delay = task.get_active_delay()
-        if delay:
-            delay.end_date = timezone.now()
-            delay.save(update_fields=['end_date'])
+        self._end_delay_task(task)
         self._send_task_deleted(task=task)
-        self._task_skip_for_starter(task=task, is_returned=False)
+        self.skip_task(task=task, is_returned=False, task_prepared=True)
         self.check_delay_workflow()
         return True
 
@@ -1027,24 +1247,7 @@ class WorkflowActionService:
                 account_id=task.account_id,
             )
 
-    def start_task(
-        self,
-        task: Task,
-        is_returned: bool = False,
-        **kwargs,
-    ):
-
-        """ Start the task: skip it on return when "skip on return"
-            is set, skip it without performers or for the starter,
-            otherwise delay or activate it """
-
-        if is_returned and task.skip_on_return:
-            delay = task.get_active_delay()
-            if delay:
-                delay.end_date = timezone.now()
-                delay.save(update_fields=['end_date'])
-            self.skip_task(task=task, is_returned=True)
-            return
+    def _prepare_task_fields(self, task: Task):
 
         task_service = TaskService(
             instance=task,
@@ -1052,36 +1255,37 @@ class WorkflowActionService:
         )
         fields_values = self.workflow.get_fields_markdown_values()
         task_service.insert_fields_values(fields_values=fields_values)
+
+    def _prepare_task_performers(self, task: Task) -> List[dict]:
+
+        """ Restore performers, reassign restricted permissions
+            and return the task performers users """
+
         task.update_performers(restore_performers=True)
         reassign_restricted_permissions_for_task(
             task=task,
             user=self.user or task.account.get_owner(),
         )
-        performers_users = self._get_all_performers_users(task)
+        return self._get_all_performers_users(task)
 
-        if not performers_users:
-            self._task_skip_no_performers(task, is_returned=is_returned)
-            return
+    def start_task(
+        self,
+        task: Task,
+        is_returned: bool = False,
+        **kwargs,
+    ):
 
-        # With RCBA and other performers the task is completed
-        # only for the starter in the "continue_task" method
-        if (
-            task.skip_for_starter
-            and not self.workflow.is_external
-            and self._is_task_skipped_for_starter(
-                task=task,
-                performers_user_ids={user['id'] for user in performers_users},
-            )
-        ):
-            self._task_skip_for_starter(task=task, is_returned=is_returned)
-            return
+        """ Activate the task, on forward run delay it
+            if it has an active delay. The task is already prepared
+            and must be started: "_resolve_start_action" decides
+            whether it is skipped instead """
 
         if is_returned:
             self.continue_workflow(task=task, is_returned=is_returned)
         else:
             delay = task.get_active_delay()
             if delay:
-                self.delay_task(task=task, delay=delay)
+                self._start_delay_task(task=task, delay=delay)
                 self._start_next_tasks()
             else:
                 self.continue_workflow(task=task, is_returned=is_returned)
@@ -1386,111 +1590,50 @@ class WorkflowActionService:
                 self.complete_task(task=task)
         return task
 
-    def _get_not_skipped_revert_task(self, task: Task) -> Optional[Task]:
+    def _raise_if_return_failed(self, revert_to_tasks: List[Task]):
 
-        """ Return the task or the nearest previous task
-            that would not be skipped by conditions """
+        """ Raise the reason error if the return did not start any task
+            or left a not started task pending while none of its parents
+            is restarted. Call it after the return actions are run
+            and before the next tasks are started: they can start again
+            the task the workflow is returned from """
 
-        action_method, _ = self.execute_conditions(task)
-        if action_method and action_method.__name__ in (
-            ConditionAction.START_TASK,
-            ConditionAction.END_WORKFLOW,
+        if self.workflow.is_completed:
+            return
+
+        result = self._return_result
+        if result.started_tasks_ids:
+            for task in result.not_started_tasks:
+                # No parent is restarted or set pending:
+                # nothing would start the task later
+                parent_tasks = self._get_parent_tasks(
+                    task=task,
+                    status=[
+                        TaskStatus.ACTIVE,
+                        TaskStatus.DELAYED,
+                        TaskStatus.PENDING,
+                    ],
+                )
+                if not parent_tasks.exists():
+                    raise exceptions.RevertToSkippedTask(
+                        messages.MSG_PW_0098(task.name),
+                    )
+            return
+
+        if result.root_tasks and all(
+            task.skip_on_return and not task.parents
+            for task in result.root_tasks
         ):
-            return task
-
-        revert_to_tasks = task.get_revert_tasks()
-        if not revert_to_tasks:
-            return None
-        for revert_to_task in revert_to_tasks:
-            if self._get_not_skipped_revert_task(revert_to_task) is not None:
-                return revert_to_task
-        return None
-
-    def _revert_is_possible(
-        self,
-        revert_to_tasks: Iterable[Task],
-        root_tasks: Optional[List[Task]] = None,
-    ) -> bool:
-
-        """ Return True if any task in the chain can be started on return.
-            Tasks without previous tasks are collected into "root_tasks" """
-
-        if root_tasks is None:
-            root_tasks = []
-        for revert_to_task in revert_to_tasks:
-            action_method, _ = self.execute_conditions(revert_to_task)
-            if (
-                action_method
-                and action_method.__name__ in (
-                    ConditionAction.START_TASK,
-                    ConditionAction.END_WORKFLOW,
-                )
-                and not revert_to_task.skip_on_return
-            ):
-                return True
-
-            prev_revert_to_tasks = revert_to_task.get_revert_tasks()
-            if prev_revert_to_tasks:
-                revert_is_possible = self._revert_is_possible(
-                    revert_to_tasks=prev_revert_to_tasks,
-                    root_tasks=root_tasks,
-                )
-                if revert_is_possible:
-                    return True
-            else:
-                root_tasks.append(revert_to_task)
-        return False
-
-    def _validate_revert_is_possible(
-        self,
-        revert_to_tasks: Iterable[Task],
-    ):
-
-        """ Return True if the workflow can return to any of the tasks
-            or their previous tasks, otherwise raise the reason error """
-
-        if not revert_to_tasks:
-            raise exceptions.FirstTaskCannotBeReverted
-
-        root_tasks = []
-        next_depth_revert_tasks_exists = False
-        for revert_to_task in revert_to_tasks:
-            action_method, _ = self.execute_conditions(revert_to_task)
-            if (
-                action_method
-                and action_method.__name__ in (
-                    ConditionAction.START_TASK,
-                    ConditionAction.END_WORKFLOW,
-                )
-                and not revert_to_task.skip_on_return
-            ):
-                return True
-
-            next_depth_revert_to_tasks = revert_to_task.get_revert_tasks()
-            if next_depth_revert_to_tasks:
-                next_depth_revert_tasks_exists = True
-                revert_is_possible = self._revert_is_possible(
-                    revert_to_tasks=next_depth_revert_to_tasks,
-                    root_tasks=root_tasks,
-                )
-                if revert_is_possible:
-                    return True
-            else:
-                root_tasks.append(revert_to_task)
-
-        if root_tasks:
-            all_root_tasks_is_skipped = True
-            for root_task in root_tasks:
-                if not (root_task.skip_on_return and not root_task.parents):
-                    all_root_tasks_is_skipped = False
-
-            if all_root_tasks_is_skipped:
-                raise exceptions.RevertToSkippedTask(
-                    messages.MSG_PW_0092(root_tasks[0].name),
-                )
-        if next_depth_revert_tasks_exists:
+            raise exceptions.RevertToSkippedTask(
+                messages.MSG_PW_0092(result.root_tasks[0].name),
+            )
+        if result.went_deeper:
             raise exceptions.RevertToSkippedTask(
                 messages.MSG_PW_0080(revert_to_tasks[0].name),
+            )
+        if result.blocked_tasks:
+            raise exceptions.RevertToSkippedTask(
+                messages.MSG_PW_0097(result.blocked_tasks[0].name),
             )
         raise exceptions.RevertToSkippedTask(
             messages.MSG_PW_0079(revert_to_tasks[0].name),
@@ -1517,6 +1660,34 @@ class WorkflowActionService:
                 task_data=task_data,
             )
 
+    def _reset_task_to_pending(self, task: Task):
+
+        """ Notify performers that the started task is removed,
+            set it pending and reset performers completion """
+
+        if (
+            task.is_active
+            or task.is_completed
+            or task.is_delayed
+        ):
+            self._send_task_deleted(task)
+        task.date_started = None
+        task.date_completed = None
+        task.status = TaskStatus.PENDING
+        task.save(
+            update_fields=[
+                'date_started',
+                'date_completed',
+                'status',
+            ],
+        )
+        (
+            TaskPerformer.objects
+            .filter(task=task)
+            .exclude_directly_deleted()
+            .update(is_completed=False, date_completed=None)
+        )
+
     def _deactivate_task(self, parent_task: Task):
 
         """ Recursively return started child tasks to pending,
@@ -1531,45 +1702,8 @@ class WorkflowActionService:
             action_method, _ = self.execute_conditions(task)
             if action_method is None:
                 # Start task condition not completed
-                if task.is_delayed:
-                    delay = task.get_active_delay()
-                    if delay:
-                        if delay.directly_status:
-                            delay.end_date = timezone.now()
-                            delay.save(update_fields=['end_date'])
-                        else:
-                            task.reset_delay(delay)
-                else:
-                    # Reset delay from template
-                    task.delay_set.filter(
-                        directly_status=DirectlyStatus.NO_STATUS,
-                    ).update(
-                        start_date=None,
-                        end_date=None,
-                        estimated_end_date=None,
-                    )
-                if (
-                    task.is_active
-                    or task.is_completed
-                    or task.is_delayed
-                ):
-                    self._send_task_deleted(task)
-                task.date_started = None
-                task.date_completed = None
-                task.status = TaskStatus.PENDING
-                task.save(
-                    update_fields=[
-                        'date_started',
-                        'date_completed',
-                        'status',
-                    ],
-                )
-                (
-                    TaskPerformer.objects
-                    .filter(task=task)
-                    .exclude_directly_deleted()
-                    .update(is_completed=False, date_completed=None)
-                )
+                self._reset_delay(task)
+                self._reset_task_to_pending(task)
                 deactivated_tasks.append(task)
             elif action_method.__name__ == ConditionAction.SKIP_TASK:
                 # Child tasks can be active
@@ -1580,47 +1714,57 @@ class WorkflowActionService:
 
     def _return_workflow_to_task(
         self,
-        revert_from_tasks: Iterable[Task],
-        revert_to_tasks: Iterable[Task],
+        revert_from_tasks: List[Task],
+        revert_to_tasks: List[Task],
+        check_result: bool = False,
     ):
 
         """ Restart the target tasks in return mode, deactivate
-            their child tasks and send task returned webhooks """
+            their child tasks and send task returned webhooks.
+            check_result=True raises the reason error if the return
+            failed: run it inside a transaction to roll back
+            the changes and the calls deferred until the commit """
 
         if not self.workflow.is_running:
             self.workflow.date_completed = None
             self.workflow.status = WorkflowStatus.RUNNING
             self.workflow.save(update_fields=['status', 'date_completed'])
+        self._revert_from_tasks_ids = [e.id for e in revert_from_tasks]
+        self._returned_tasks_ids = set()
+        self._return_result = ReturnResult()
+        webhooks = WebHook.objects.on_account(self.account.id).task_returned()
+        try:
+            for task in revert_from_tasks:
+                self._reset_delay(task)
+                self._reset_task_to_pending(task)
 
-        for revert_to_task in revert_to_tasks:
-            action_method, by_condition = self.execute_conditions(
-                revert_to_task,
+            actions, not_started_tasks = self._get_return_actions(
+                revert_to_tasks,
             )
-            if action_method:
-                action_method(
-                    task=revert_to_task,
-                    is_returned=True,
-                    by_condition=by_condition,
-                )
+            for task in not_started_tasks:
+                self._reset_not_started_task(task)
+            self._run_return_actions(actions)
+            if check_result:
+                self._raise_if_return_failed(revert_to_tasks)
 
-        for revert_to_task in revert_to_tasks:
-            self._deactivate_task(parent_task=revert_to_task)
+            if not self.workflow.is_completed:
+                for revert_to_task in revert_to_tasks:
+                    self._deactivate_task(parent_task=revert_to_task)
+                self._start_next_tasks()
 
-        self.check_delay_workflow()
-
-        if (
-            WebHook.objects
-            .on_account(self.account.id)
-            .task_returned()
-            .exists()
-        ):
-            for revert_from_task in revert_from_tasks:
-                revert_from_task.refresh_from_db()
-                send_task_returned_webhook.delay(
-                    user_id=self.user.id,
-                    account_id=self.account.id,
-                    payload=revert_from_task.webhook_payload(),
-                )
+            self.check_delay_workflow()
+            if webhooks.exists():
+                for revert_from_task in revert_from_tasks:
+                    revert_from_task.refresh_from_db()
+                    send_task_returned_webhook.delay(
+                        user_id=self.user.id,
+                        account_id=self.account.id,
+                        payload=revert_from_task.webhook_payload(),
+                    )
+        finally:
+            self._revert_from_tasks_ids = None
+            self._returned_tasks_ids = set()
+            self._return_result = ReturnResult()
 
     def revert(
         self,
@@ -1628,7 +1772,10 @@ class WorkflowActionService:
         revert_from_task: Task,
     ) -> None:
 
-        """ Can only be applied to a running workflow """
+        """ Can only be applied to a running workflow. Whether the return
+            is possible is known only by its result: if it failed,
+            the transaction is rolled back with the notifications,
+            webhooks and analytics deferred until the commit """
 
         if self.user.is_guest:
             raise exceptions.PermissionDenied
@@ -1651,8 +1798,10 @@ class WorkflowActionService:
         if not task_performers and not self.user.is_account_owner:
             raise exceptions.UserNotPerformer
 
+        revert_from_tasks = [revert_from_task]
         revert_to_tasks = list(revert_from_task.get_revert_tasks())
-        self._validate_revert_is_possible(revert_to_tasks)
+        if not revert_to_tasks:
+            raise exceptions.FirstTaskCannotBeReverted
 
         with transaction.atomic():
             # Need run after update revert_to_task task (and performers)
@@ -1677,11 +1826,12 @@ class WorkflowActionService:
                 auth_type=self.auth_type,
             )
             self._return_workflow_to_task(
-                revert_from_tasks=(revert_from_task,),
+                revert_from_tasks=revert_from_tasks,
                 revert_to_tasks=revert_to_tasks,
+                check_result=True,
             )
 
-    def return_to(self, revert_to_task: Optional[Task] = None):
+    def return_to(self, revert_to_task: Task):
 
         """ Return the whole workflow to a passed task
             from all active or delayed tasks """
@@ -1704,6 +1854,7 @@ class WorkflowActionService:
 
         # validate revert from tasks
         revert_from_tasks = list(self.workflow.tasks.active_or_delayed())
+        revert_to_tasks = [revert_to_task]
         if self.workflow.is_running:
             for revert_from_task in revert_from_tasks:
                 if revert_from_task.sub_workflows.running().exists():
@@ -1730,5 +1881,5 @@ class WorkflowActionService:
             )
             self._return_workflow_to_task(
                 revert_from_tasks=revert_from_tasks,
-                revert_to_tasks=(revert_to_task,),
+                revert_to_tasks=revert_to_tasks,
             )

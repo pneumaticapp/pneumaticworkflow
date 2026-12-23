@@ -102,18 +102,6 @@ class Task(
 
     objects = BaseSoftDeleteManager.from_queryset(TaskQuerySet)()
 
-    def reset_delay(self, delay=None):
-        if delay is None:
-            delay = Delay.objects.filter(
-                task=self,
-            ).order_by('-id').first()
-        if delay and delay.pk:
-            delay.estimated_end_date = None
-            delay.start_date = None
-            delay.end_date = None
-            delay.save()
-        return delay
-
     def webhook_payload(self):
         from src.processes.serializers.workflows.task import TaskSerializer
         task_data = TaskSerializer(instance=self).data
@@ -122,9 +110,6 @@ class Task(
 
     def get_active_delay(self):
         return self.delay_set.active().first()
-
-    def get_last_delay(self):
-        return self.delay_set.order_by('-start_date').first()
 
     def _get_raw_performer(
         self,

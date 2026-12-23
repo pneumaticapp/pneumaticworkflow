@@ -32,6 +32,7 @@ from src.analysis.events import (
 )
 from src.analysis.labels import Label
 from src.authentication.enums import AuthTokenType
+from src.generics.on_commit import call_on_commit
 from src.processes.enums import TemplateIntegrationType
 from src.processes.models.templates.conditions import ConditionTemplate
 from src.processes.models.templates.system_template import SystemTemplate
@@ -73,7 +74,11 @@ class AnalyticService:
         kwargs.pop('is_superuser', None)
         analytics.debug = settings.ANALYTICS_DEBUG
         analytics.write_key = settings.ANALYTICS_WRITE_KEY
-        analytics.track(*args, **kwargs)
+
+        def send():
+            return analytics.track(*args, **kwargs)
+
+        call_on_commit(send)
         return True
 
     @classmethod

@@ -3,7 +3,6 @@ from typing import List, Optional, Tuple
 
 from zoneinfo import ZoneInfo
 from celery import shared_task
-from celery import Task as TaskCelery
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -24,6 +23,7 @@ from src.accounts.tokens import ResetPasswordToken
 from src.authentication.services.guest_auth import GuestJWTAuthService
 from src.celery_app import periodic_lock
 from src.executor import RawSqlExecutor
+from src.generics.on_commit import OnCommitTask
 from src.notifications.enums import (
     NotificationMethod,
 )
@@ -105,7 +105,7 @@ __all__ = [
 ]
 
 
-class NotificationTask(TaskCelery):
+class NotificationTask(OnCommitTask):
     autoretry_for = (FirebaseError, )
     retry_backoff = True
 

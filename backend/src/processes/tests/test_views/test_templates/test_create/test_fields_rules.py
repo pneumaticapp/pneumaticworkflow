@@ -881,7 +881,6 @@ def test_create_kickoff_field_rules__group_value_type__ok(api_client):
     assert group_and.value_type == FieldRuleValueType.GROUP
 
 
-
 def test_create__date_show_rule_cross_field__ok(api_client):
 
     """ Show rule from a Date field to another field accepts
