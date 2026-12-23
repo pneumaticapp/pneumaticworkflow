@@ -1,4 +1,5 @@
 import pytest
+from django.db import connection
 from django.utils import timezone
 
 from src.authentication.enums import AuthTokenType
@@ -29,6 +30,7 @@ from src.processes.services.workflow_action import (
     WorkflowActionService,
 )
 from src.processes.tests.fixtures import (
+    create_task_returned_webhook,
     create_test_account,
     create_test_guest,
     create_test_not_admin,
@@ -3750,3 +3752,131 @@ def test_complete__next_task_skip_on_return__start_next_task(api_client):
     assert response.status_code == 200
     task_2.refresh_from_db()
     assert task_2.status == TaskStatus.ACTIVE
+
+
+@pytest.mark.django_db(transaction=True)
+def test_revert__failed__nothing_sent_and_saved(mocker, api_client):
+
+    """
+        task_1   (completed, skip on return)
+          |
+        task_2   (active, revert from)
+
+    The return is run and rolled back: the calls deferred until
+    the commit are dropped with the changes
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=2,
+        active_task_number=2,
+    )
+    create_task_returned_webhook(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_1.skip_on_return = True
+    task_1.save(update_fields=['skip_on_return'])
+    api_client.token_authenticate(owner)
+    apply_async_mock = mocker.patch(
+        'src.generics.on_commit.CeleryTask.apply_async',
+        autospec=True,
+    )
+    mocker.patch(
+        'src.analysis.services.AnalyticService._skip',
+        return_value=False,
+    )
+    analytics_track_mock = mocker.patch(
+        'src.analysis.services.analytics.track',
+    )
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_2.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == messages.MSG_PW_0092(task_1.name)
+    apply_async_mock.assert_not_called()
+    analytics_track_mock.assert_not_called()
+    assert not WorkflowEvent.objects.filter(workflow=workflow).exists()
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.ACTIVE
+
+
+@pytest.mark.django_db(transaction=True)
+def test_revert__succeeded__sent_after_commit(mocker, api_client):
+
+    """
+        task_1   (completed)
+          |
+        task_2   (active, revert from)
+
+    Notifications, webhooks and analytics are sent
+    when the changes are already committed
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=2,
+        active_task_number=2,
+    )
+    create_task_returned_webhook(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    api_client.token_authenticate(owner)
+    sent = []
+    sent_in_transaction = []
+
+    def save_call(name):
+        sent.append(name)
+        if connection.in_atomic_block:
+            sent_in_transaction.append(name)
+
+    mocker.patch(
+        'src.generics.on_commit.CeleryTask.apply_async',
+        autospec=True,
+        side_effect=lambda task, *args, **kwargs: save_call(
+            task.name.split('.')[-1],
+        ),
+    )
+    mocker.patch(
+        'src.analysis.services.AnalyticService._skip',
+        return_value=False,
+    )
+    mocker.patch(
+        'src.analysis.services.analytics.track',
+        side_effect=lambda **kwargs: save_call('analytics'),
+    )
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_2.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 204
+    assert sent_in_transaction == []
+    assert sent[:2] == ['send_event_created', 'analytics']
+    assert sent.index('send_task_deleted_notification') < sent.index(
+        'send_new_task_websocket',
+    )
+    assert sent[-1] == 'send_task_returned_webhook'
+    assert WorkflowEvent.objects.filter(
+        workflow=workflow,
+        type=WorkflowEventType.TASK_REVERT,
+    ).count() == 1
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.ACTIVE
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.PENDING
