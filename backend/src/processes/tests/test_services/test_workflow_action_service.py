@@ -2809,18 +2809,16 @@ def test__active_descendant_exist__default_revert_from_tasks_ids__true():
     assert result is True
 
 
-def test__active_descendant_exist__use_the_passed_revert_from_tasks_ids__ok(
+def test__active_descendant_exist__current_revert_from_tasks_ids__ok(
     mocker,
 ):
 
-    """ The passed revert from tasks ids are used
-        instead of the current return ones """
+    """ The current return revert from tasks ids are used """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner, active_task_number=3)
-    task_1 = workflow.tasks.get(number=1)
     task_2 = workflow.tasks.get(number=2)
     task_3 = workflow.tasks.get(number=3)
     service = WorkflowActionService(user=owner, workflow=workflow)
@@ -2841,20 +2839,16 @@ def test__active_descendant_exist__use_the_passed_revert_from_tasks_ids__ok(
         'src.processes.services.workflow_action.RawSqlExecutor.exists',
         return_value=True,
     )
-    revert_from_tasks_ids = [task_1.id]
 
     # act
-    result = service._active_descendant_exist(
-        task=task_3,
-        revert_from_tasks_ids=revert_from_tasks_ids,
-    )
+    result = service._active_descendant_exist(task=task_3)
 
     # assert
     assert result is True
     get_active_descendant_query_init_mock.assert_called_once_with(
         workflow_id=workflow.id,
         task_api_name=task_3.api_name,
-        revert_from_tasks_ids=revert_from_tasks_ids,
+        revert_from_tasks_ids=[task_2.id],
     )
     get_sql_mock.assert_called_once_with()
     exists_mock.assert_called_once_with(sql, params)
@@ -2987,29 +2981,6 @@ def test__active_descendant_exist__active_descendant_in_revert_from__false():
 
     # act
     result = service._active_descendant_exist(task=task_1)
-
-    # assert
-    assert result is False
-
-
-def test__active_descendant_exist__passed_revert_from_tasks_ids__false():
-
-    """ The passed revert from tasks ids are used
-        instead of the current return ones """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, active_task_number=2)
-    task_1 = workflow.tasks.get(number=1)
-    task_2 = workflow.tasks.get(number=2)
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    result = service._active_descendant_exist(
-        task=task_1,
-        revert_from_tasks_ids=[task_2.id],
-    )
 
     # assert
     assert result is False
@@ -10476,409 +10447,704 @@ def test_start_task__action_kwargs__ignored(mocker):
     )
 
 
-def test__get_not_skipped_revert_task__start_action__return_task(mocker):
+def test__reset_performers_completion__task_and_after__reset():
 
-    """ Revert task has start action: return it """
+    """ Performers completion of the task and the tasks after it
+        is reset, the group users performers are deleted """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    user = create_test_not_admin(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=3)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    TaskPerformer.objects.filter(task__workflow=workflow).update(
+        is_completed=True,
+        date_completed=timezone.now(),
+    )
+    group_user_performer = TaskPerformer.objects.create(
+        task=task_3,
+        user=user,
+        type=PerformerType.GROUP_USER,
+        is_completed=True,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    service._reset_performers_completion(task_2)
+
+    # assert
+    assert task_1.taskperformer_set.filter(is_completed=True).exists()
+    for task in (task_2, task_3):
+        performer = task.taskperformer_set.get(user=owner)
+        assert performer.is_completed is False
+        assert performer.date_completed is None
+    assert not TaskPerformer.objects.filter(
+        id=group_user_performer.id,
+    ).exists()
+
+
+def test__is_skipped_for_starter_on_start__not_skip_for_starter__false(
+    mocker,
+):
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     task = workflow.tasks.get(number=1)
-    execute_mock = mocker.patch(
+    complete_task_for_starter_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.START_TASK), False,
-        ),
+        '._complete_task_for_starter',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
     # act
-    result = service._get_not_skipped_revert_task(task)
+    result = service._is_skipped_for_starter_on_start(task)
 
     # assert
-    execute_mock.assert_called_once_with(task)
-    assert result == task
+    assert result is False
+    complete_task_for_starter_mock.assert_not_called()
 
 
-def test__get_not_skipped_revert_task__no_revert_tasks__return_none(mocker):
-
-    """ Task skipped and has no revert tasks: return None """
+def test__is_skipped_for_starter_on_start__rcba_can_be_completed__true(
+    mocker,
+):
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     task = workflow.tasks.get(number=1)
-    execute_conditions_mock = mocker.patch(
+    task.skip_for_starter = True
+    task.require_completion_by_all = True
+    task.save(update_fields=['skip_for_starter', 'require_completion_by_all'])
+    complete_task_for_starter_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.SKIP_TASK), True,
-        ),
+        '._complete_task_for_starter',
     )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[],
+    can_be_completed_mock = mocker.patch(
+        'src.processes.models.workflows.task.Task.can_be_completed',
+        return_value=True,
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
     # act
-    result = service._get_not_skipped_revert_task(task)
+    result = service._is_skipped_for_starter_on_start(task)
 
     # assert
-    assert result is None
-    execute_conditions_mock.assert_called_once_with(task)
-    get_revert_tasks_mock.assert_called_once_with()
-
-
-def test__get_not_skipped_revert_task__recursive_found__return_task(mocker):
-
-    """ Task skipped: return the not skipped previous task """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    revert_task = workflow.tasks.get(number=2)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        side_effect=[
-            (mocker.Mock(__name__=ConditionAction.SKIP_TASK), True),
-            (mocker.Mock(__name__=ConditionAction.START_TASK), False),
-        ],
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        side_effect=[[revert_task], []],
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    result = service._get_not_skipped_revert_task(task)
-
-    # assert
-    assert result == revert_task
-    assert execute_conditions_mock.call_count == 2
-    execute_conditions_mock.assert_has_calls(
-        [
-            mocker.call(task),
-            mocker.call(revert_task),
-        ],
-        any_order=True,
-    )
-    get_revert_tasks_mock.assert_called_once_with()
-
-
-def test__revert_is_possible__start_action__return_true(mocker):
-
-    """ Revert task has start action: return True """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    revert_from_task = workflow.tasks.get(number=3)
-    revert_to_tasks = [task]
-    execute_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.START_TASK), False,
-        ),
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    result = service._revert_is_possible(
-        revert_to_tasks=revert_to_tasks,
-        revert_from_tasks_ids=[revert_from_task.id],
-    )
-
-    # assert
-    execute_mock.assert_called_once_with(task)
     assert result is True
+    complete_task_for_starter_mock.assert_called_once_with(task=task)
+    can_be_completed_mock.assert_called_once_with()
 
 
-def test__revert_is_possible__no_valid_tasks__return_false(mocker):
-
-    """ No revert tasks with start action: return False """
+def test__is_skipped_for_starter_on_start__not_rcba__false(mocker):
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     task = workflow.tasks.get(number=1)
-    revert_from_task = workflow.tasks.get(number=3)
-    revert_to_tasks = [task]
-    execute_conditions_mock = mocker.patch(
+    task.skip_for_starter = True
+    task.save(update_fields=['skip_for_starter'])
+    complete_task_for_starter_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
+        '._complete_task_for_starter',
     )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[],
+    can_be_completed_mock = mocker.patch(
+        'src.processes.models.workflows.task.Task.can_be_completed',
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
     # act
-    result = service._revert_is_possible(
-        revert_to_tasks=revert_to_tasks,
-        revert_from_tasks_ids=[revert_from_task.id],
+    result = service._is_skipped_for_starter_on_start(task)
+
+    # assert
+    assert result is False
+    complete_task_for_starter_mock.assert_called_once_with(task=task)
+    can_be_completed_mock.assert_not_called()
+
+
+def test__get_return_to_parent_tasks__exclude_with_active_descendant(
+    mocker,
+):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=3)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_3.parents = [task_1.api_name, task_2.api_name]
+    task_3.save(update_fields=['parents'])
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+        side_effect=lambda task: task.id == task_1.id,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._get_return_to_parent_tasks(task_3)
+
+    # assert
+    assert result == [task_2]
+    assert active_descendant_exist_mock.call_count == 2
+
+
+def test__get_return_to_parent_tasks__no_parents__empty(mocker):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._get_return_to_parent_tasks(task_1)
+
+    # assert
+    assert result == []
+    active_descendant_exist_mock.assert_not_called()
+
+
+def test__prev_revert_is_possible__no_parents__add_to_root_tasks(mocker):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=1)
+    get_return_to_parent_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_return_to_parent_tasks',
+        return_value=[],
+    )
+    revert_is_possible_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._revert_is_possible',
+    )
+    root_tasks = []
+    blocked_tasks = []
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._prev_revert_is_possible(
+        task=task,
+        revert_results={},
+        root_tasks=root_tasks,
+        blocked_tasks=blocked_tasks,
+        not_started_tasks=[],
     )
 
     # assert
     assert result is False
-    execute_conditions_mock.assert_called_once_with(task)
-    get_revert_tasks_mock.assert_called_once_with()
+    assert root_tasks == [task]
+    assert blocked_tasks == []
+    get_return_to_parent_tasks_mock.assert_called_once_with(task)
+    revert_is_possible_mock.assert_not_called()
 
 
-def test__revert_is_possible__recursive_valid__return_true(mocker):
-
-    """ Previous task has start action: return True """
+def test__prev_revert_is_possible__parents_blocked__add_to_blocked_and_root(
+    mocker,
+):
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    child_task = workflow.tasks.get(number=2)
-    revert_from_task = workflow.tasks.get(number=3)
-    revert_from_tasks_ids = [revert_from_task.id]
-    start_action = mocker.Mock(__name__=ConditionAction.START_TASK)
-    execute_conditions_mock = mocker.patch(
+    task = workflow.tasks.get(number=2)
+    mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        side_effect=[(None, False), (start_action, False)],
+        '._get_return_to_parent_tasks',
+        return_value=[],
     )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[child_task],
-    )
-    active_descendant_exist_mock = mocker.patch(
+    revert_is_possible_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
-        return_value=False,
+        '._revert_is_possible',
     )
-    revert_possible_spy = mocker.spy(
-        WorkflowActionService,
-        '_revert_is_possible',
-    )
+    root_tasks = []
+    blocked_tasks = []
     service = WorkflowActionService(user=owner, workflow=workflow)
-    revert_to_tasks = [task]
 
     # act
-    result = service._revert_is_possible(
-        revert_to_tasks=revert_to_tasks,
-        revert_from_tasks_ids=revert_from_tasks_ids,
+    result = service._prev_revert_is_possible(
+        task=task,
+        revert_results={},
+        root_tasks=root_tasks,
+        blocked_tasks=blocked_tasks,
+        not_started_tasks=[],
+    )
+
+    # assert
+    assert result is False
+    assert root_tasks == [task]
+    assert blocked_tasks == [task]
+    revert_is_possible_mock.assert_not_called()
+
+
+def test__prev_revert_is_possible__parents__check_parents(mocker):
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_return_to_parent_tasks',
+        return_value=[task_1],
+    )
+    revert_is_possible_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._revert_is_possible',
+        return_value=True,
+    )
+    revert_results = {}
+    root_tasks = []
+    blocked_tasks = []
+    not_started_tasks = []
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._prev_revert_is_possible(
+        task=task_2,
+        revert_results=revert_results,
+        root_tasks=root_tasks,
+        blocked_tasks=blocked_tasks,
+        not_started_tasks=not_started_tasks,
     )
 
     # assert
     assert result is True
-    revert_possible_spy.assert_has_calls([
-        mocker.call(
-            service,
-            revert_to_tasks=[task],
-            revert_from_tasks_ids=revert_from_tasks_ids,
-        ),
-        mocker.call(
-            service,
-            revert_to_tasks=[child_task],
-            revert_from_tasks_ids=revert_from_tasks_ids,
-            root_tasks=[],
-            blocked_tasks=[],
-        ),
-    ])
-    active_descendant_exist_mock.assert_called_once_with(
-        child_task,
-        revert_from_tasks_ids=revert_from_tasks_ids,
+    revert_is_possible_mock.assert_called_once_with(
+        revert_to_tasks=[task_1],
+        revert_results=revert_results,
+        root_tasks=root_tasks,
+        blocked_tasks=blocked_tasks,
+        not_started_tasks=not_started_tasks,
     )
-    assert execute_conditions_mock.call_count == 2
-    execute_conditions_mock.assert_has_calls(
-        [
-            mocker.call(task),
-            mocker.call(child_task),
-        ],
-        any_order=True,
-    )
-    get_revert_tasks_mock.assert_called_once_with()
 
 
-def test__get_available_revert_tasks__no_prev_tasks__empty_not_blocked(
-    mocker,
-):
-
-    """ Task without previous tasks: no tasks, not blocked """
+@pytest.mark.parametrize('action', (
+    ConditionAction.START_TASK,
+    ConditionAction.END_WORKFLOW,
+))
+def test__revert_is_possible__start_or_end_action__true(mocker, action):
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
     task = workflow.tasks.get(number=1)
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[],
-    )
-    active_descendant_exist_mock = mocker.patch(
+    get_return_actions_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
+        '._get_return_actions',
+        return_value=([(mocker.Mock(__name__=action), task, {})], []),
     )
+    is_skipped_for_starter_on_start_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_skipped_for_starter_on_start',
+        return_value=False,
+    )
+    prev_revert_is_possible_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prev_revert_is_possible',
+    )
+    revert_results = {}
     service = WorkflowActionService(user=owner, workflow=workflow)
 
     # act
-    available_tasks, is_blocked = service._get_available_revert_tasks(
-        task=task,
-        revert_from_tasks_ids=[1],
+    result = service._revert_is_possible(
+        revert_to_tasks=[task],
+        revert_results=revert_results,
+        root_tasks=[],
+        blocked_tasks=[],
+        not_started_tasks=[],
     )
 
     # assert
-    assert available_tasks == []
-    assert is_blocked is False
-    get_revert_tasks_mock.assert_called_once_with()
-    active_descendant_exist_mock.assert_not_called()
+    assert result is True
+    assert revert_results == {task.id: True}
+    get_return_actions_mock.assert_called_once_with([task])
+    if action == ConditionAction.START_TASK:
+        is_skipped_for_starter_on_start_mock.assert_called_once_with(task)
+    else:
+        is_skipped_for_starter_on_start_mock.assert_not_called()
+    prev_revert_is_possible_mock.assert_not_called()
 
 
-def test__get_available_revert_tasks__some_with_active_descendant__exclude(
+@pytest.mark.parametrize('prev_result', (True, False))
+def test__revert_is_possible__skipped_for_starter__check_prev(
     mocker,
+    prev_result,
 ):
-
-    """ Previous tasks with active descendants are excluded,
-        the rest are available: not blocked """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
-    task_1 = workflow.tasks.get(number=1)
-    task_2 = workflow.tasks.get(number=2)
-    task_3 = workflow.tasks.get(number=3)
+    task = workflow.tasks.get(number=2)
     mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[task_1, task_2],
-    )
-    active_descendant_exist_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
-        side_effect=[True, False],
+        '._get_return_actions',
+        return_value=(
+            [(mocker.Mock(__name__=ConditionAction.START_TASK), task, {})],
+            [],
+        ),
     )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    revert_from_tasks_ids = [task_3.id]
-
-    # act
-    available_tasks, is_blocked = service._get_available_revert_tasks(
-        task=task_3,
-        revert_from_tasks_ids=revert_from_tasks_ids,
-    )
-
-    # assert
-    assert available_tasks == [task_2]
-    assert is_blocked is False
-    assert active_descendant_exist_mock.call_count == 2
-    active_descendant_exist_mock.assert_has_calls([
-        mocker.call(task_1, revert_from_tasks_ids=revert_from_tasks_ids),
-        mocker.call(task_2, revert_from_tasks_ids=revert_from_tasks_ids),
-    ])
-
-
-def test__get_available_revert_tasks__all_with_active_descendant__blocked(
-    mocker,
-):
-
-    """ All previous tasks have active descendants: no tasks, blocked """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task_1 = workflow.tasks.get(number=1)
-    task_2 = workflow.tasks.get(number=2)
     mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[task_1],
-    )
-    active_descendant_exist_mock = mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
+        '._is_skipped_for_starter_on_start',
         return_value=True,
     )
+    prev_revert_is_possible_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prev_revert_is_possible',
+        return_value=prev_result,
+    )
+    revert_results = {}
+    root_tasks = []
+    blocked_tasks = []
+    not_started_tasks = []
     service = WorkflowActionService(user=owner, workflow=workflow)
-    revert_from_tasks_ids = [task_2.id]
 
     # act
-    available_tasks, is_blocked = service._get_available_revert_tasks(
-        task=task_2,
-        revert_from_tasks_ids=revert_from_tasks_ids,
+    result = service._revert_is_possible(
+        revert_to_tasks=[task],
+        revert_results=revert_results,
+        root_tasks=root_tasks,
+        blocked_tasks=blocked_tasks,
+        not_started_tasks=not_started_tasks,
     )
 
     # assert
-    assert available_tasks == []
-    assert is_blocked is True
-    active_descendant_exist_mock.assert_called_once_with(
-        task_1,
-        revert_from_tasks_ids=revert_from_tasks_ids,
+    assert result is prev_result
+    assert revert_results == {task.id: prev_result}
+    assert not_started_tasks == []
+    prev_revert_is_possible_mock.assert_called_once_with(
+        task=task,
+        revert_results=revert_results,
+        root_tasks=root_tasks,
+        blocked_tasks=blocked_tasks,
+        not_started_tasks=not_started_tasks,
     )
 
 
-def test__get_available_revert_tasks__no_active_descendants__all_available(
-    mocker,
-):
-
-    """ No previous task has active descendants: all are available,
-        not blocked """
+def test__revert_is_possible__skip_action__check_prev(mocker):
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
     workflow = create_test_workflow(user=owner)
-    task_1 = workflow.tasks.get(number=1)
-    task_2 = workflow.tasks.get(number=2)
-    task_3 = workflow.tasks.get(number=3)
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[task_1, task_2],
-    )
-    active_descendant_exist_mock = mocker.patch(
+    task = workflow.tasks.get(number=2)
+    mocker.patch(
         'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
+        '._get_return_actions',
+        return_value=(
+            [(mocker.Mock(__name__=ConditionAction.SKIP_TASK), task, {})],
+            [],
+        ),
+    )
+    is_skipped_for_starter_on_start_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_skipped_for_starter_on_start',
+    )
+    prev_revert_is_possible_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prev_revert_is_possible',
+        return_value=False,
+    )
+    not_started_tasks = []
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._revert_is_possible(
+        revert_to_tasks=[task],
+        revert_results={},
+        root_tasks=[],
+        blocked_tasks=[],
+        not_started_tasks=not_started_tasks,
+    )
+
+    # assert
+    assert result is False
+    assert not_started_tasks == []
+    is_skipped_for_starter_on_start_mock.assert_not_called()
+    prev_revert_is_possible_mock.assert_called_once()
+
+
+def test__revert_is_possible__start_skip_for_starter__activate_and_reset(
+    mocker,
+):
+
+    """ The task is activated and its performers completion is reset
+        as in "continue_task" before the skip for starter check """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task = workflow.tasks.get(number=1)
+    task.skip_for_starter = True
+    task.save(update_fields=['skip_for_starter'])
+    mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_return_actions',
+        return_value=(
+            [(mocker.Mock(__name__=ConditionAction.START_TASK), task, {})],
+            [],
+        ),
+    )
+    reset_performers_completion_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_performers_completion',
+    )
+    is_skipped_for_starter_on_start_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_skipped_for_starter_on_start',
         return_value=False,
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
-    revert_from_tasks_ids = [task_3.id]
 
     # act
-    available_tasks, is_blocked = service._get_available_revert_tasks(
-        task=task_3,
-        revert_from_tasks_ids=revert_from_tasks_ids,
+    result = service._revert_is_possible(
+        revert_to_tasks=[task],
+        revert_results={},
+        root_tasks=[],
+        blocked_tasks=[],
+        not_started_tasks=[],
     )
 
     # assert
-    assert available_tasks == [task_1, task_2]
-    assert is_blocked is False
-    get_revert_tasks_mock.assert_called_once_with()
-    assert active_descendant_exist_mock.call_count == 2
-    active_descendant_exist_mock.assert_has_calls([
-        mocker.call(task_1, revert_from_tasks_ids=revert_from_tasks_ids),
-        mocker.call(task_2, revert_from_tasks_ids=revert_from_tasks_ids),
-    ])
+    assert result is True
+    task.refresh_from_db()
+    assert task.status == TaskStatus.ACTIVE
+    reset_performers_completion_mock.assert_called_once_with(task)
+    is_skipped_for_starter_on_start_mock.assert_called_once_with(task)
 
 
-def test__get_available_revert_tasks__only_revert_from_active__available():
+def test__revert_is_possible__start_not_skip_for_starter__not_activate(
+    mocker,
+):
 
-    """
-        task_1   (completed)
-          |
-        task_2   (completed)
-          |
-        task_3   (active, revert from)
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task = workflow.tasks.get(number=1)
+    mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_return_actions',
+        return_value=(
+            [(mocker.Mock(__name__=ConditionAction.START_TASK), task, {})],
+            [],
+        ),
+    )
+    reset_performers_completion_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._reset_performers_completion',
+    )
+    is_skipped_for_starter_on_start_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._is_skipped_for_starter_on_start',
+        return_value=False,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
 
-    The only active descendant of task_1 is the task returned from:
-    task_1 is available, not blocked
-    """
+    # act
+    result = service._revert_is_possible(
+        revert_to_tasks=[task],
+        revert_results={},
+        root_tasks=[],
+        blocked_tasks=[],
+        not_started_tasks=[],
+    )
+
+    # assert
+    assert result is True
+    task.refresh_from_db()
+    assert task.status == TaskStatus.COMPLETED
+    reset_performers_completion_mock.assert_not_called()
+    is_skipped_for_starter_on_start_mock.assert_called_once_with(task)
+
+
+@pytest.mark.parametrize(
+    ('prev_result', 'is_not_started_collected'),
+    ((True, False), (False, True)),
+)
+def test__revert_is_possible__not_started_task__check_prev(
+    mocker,
+    prev_result,
+    is_not_started_collected,
+):
+
+    """ A not started task without a started task before it
+        stays pending: collect it into "not_started_tasks" """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task = workflow.tasks.get(number=2)
+    mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_return_actions',
+        return_value=([], [task]),
+    )
+    prev_revert_is_possible_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._prev_revert_is_possible',
+        return_value=prev_result,
+    )
+    revert_results = {}
+    not_started_tasks = []
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._revert_is_possible(
+        revert_to_tasks=[task],
+        revert_results=revert_results,
+        root_tasks=[],
+        blocked_tasks=[],
+        not_started_tasks=not_started_tasks,
+    )
+
+    # assert
+    assert result is prev_result
+    assert revert_results == {task.id: prev_result}
+    assert (not_started_tasks == [task]) is is_not_started_collected
+    prev_revert_is_possible_mock.assert_called_once()
+
+
+def test__revert_is_possible__checked_task__use_saved_result(mocker):
+
+    """ The task checked in another branch is not checked again """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    get_return_actions_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._get_return_actions',
+        return_value=([], []),
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    result = service._revert_is_possible(
+        revert_to_tasks=[task_1, task_2],
+        revert_results={task_1.id: False, task_2.id: True},
+        root_tasks=[],
+        blocked_tasks=[],
+        not_started_tasks=[],
+    )
+
+    # assert
+    assert result is True
+    get_return_actions_mock.assert_called_once_with([])
+
+
+def test__validate_revert_is_possible__no_tasks__raise_first_task():
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    with pytest.raises(exceptions.FirstTaskCannotBeReverted):
+        service._validate_revert_is_possible(
+            revert_to_tasks=[],
+            revert_from_tasks=[workflow.tasks.get(number=1)],
+        )
+
+
+def test__validate_revert_is_possible__possible__rollback_changes(mocker):
+
+    """ The changes of the check are rolled back,
+        the revert from tasks ids are used during the check only """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task = workflow.tasks.get(number=1)
+    revert_from_task = workflow.tasks.get(number=2)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    revert_from_tasks_ids_on_check = []
+
+    def revert_is_possible(**kwargs):
+        revert_from_tasks_ids_on_check.append(service._revert_from_tasks_ids)
+        task.name = 'Changed'
+        task.save(update_fields=['name'])
+        return True
+
+    revert_is_possible_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._revert_is_possible',
+        side_effect=revert_is_possible,
+    )
+    task_name = task.name
+
+    # act
+    service._validate_revert_is_possible(
+        revert_to_tasks=[task],
+        revert_from_tasks=[revert_from_task],
+    )
+
+    # assert
+    assert task.name == task_name
+    task.refresh_from_db()
+    assert task.name == task_name
+    assert revert_from_tasks_ids_on_check == [[revert_from_task.id]]
+    assert service._revert_from_tasks_ids is None
+    revert_is_possible_mock.assert_called_once_with(
+        revert_to_tasks=[task],
+        revert_results={},
+        root_tasks=[],
+        blocked_tasks=[],
+        not_started_tasks=[],
+    )
+
+
+def _mock_revert_is_possible(
+    mocker,
+    result=False,
+    root_tasks=(),
+    blocked_tasks=(),
+    not_started_tasks=(),
+):
+
+    def revert_is_possible(**kwargs):
+        kwargs['root_tasks'].extend(root_tasks)
+        kwargs['blocked_tasks'].extend(blocked_tasks)
+        kwargs['not_started_tasks'].extend(not_started_tasks)
+        return result
+
+    return mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._revert_is_possible',
+        side_effect=revert_is_possible,
+    )
+
+
+def test__validate_revert_is_possible__not_started_task__raise_0097(mocker):
+
+    """ Raise even if another task is started """
 
     # arrange
     account = create_test_account()
@@ -10886,236 +11152,10 @@ def test__get_available_revert_tasks__only_revert_from_active__available():
     workflow = create_test_workflow(user=owner, active_task_number=3)
     task_1 = workflow.tasks.get(number=1)
     task_2 = workflow.tasks.get(number=2)
-    task_3 = workflow.tasks.get(number=3)
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    available_tasks, is_blocked = service._get_available_revert_tasks(
-        task=task_2,
-        revert_from_tasks_ids=[task_3.id],
-    )
-
-    # assert
-    assert available_tasks == [task_1]
-    assert is_blocked is False
-
-
-def test__get_available_revert_tasks__unrelated_active_branch__blocked():
-
-    """
-             task_1
-             /    \\
-        task_2    task_4   (active, the branch is not joined)
-          |
-        task_3             (active, revert from)
-
-    task_1 has the active descendant task_4 besides the task
-    returned from: no tasks, blocked
-    """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=owner,
-        tasks_count=4,
-        active_task_number=3,
-    )
-    task_1 = workflow.tasks.get(number=1)
-    task_2 = workflow.tasks.get(number=2)
-    task_3 = workflow.tasks.get(number=3)
-    task_4 = workflow.tasks.get(number=4)
-    task_4.parents = [task_1.api_name]
-    task_4.status = TaskStatus.ACTIVE
-    task_4.save(update_fields=['parents', 'status'])
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    available_tasks, is_blocked = service._get_available_revert_tasks(
-        task=task_2,
-        revert_from_tasks_ids=[task_3.id],
-    )
-
-    # assert
-    assert available_tasks == []
-    assert is_blocked is True
-
-
-def test__get_available_revert_tasks__revert_task__use_instead_of_parents():
-
-    """
-        task_1   (completed)
-          |
-        task_2   (completed)
-          |
-        task_3   (completed, revert task: task_1)
-          |
-        task_4   (active, revert from)
-
-    The revert task is used instead of the parent task
-    """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(
-        user=owner,
-        tasks_count=4,
-        active_task_number=4,
-    )
-    task_1 = workflow.tasks.get(number=1)
-    task_3 = workflow.tasks.get(number=3)
-    task_4 = workflow.tasks.get(number=4)
-    task_3.revert_task = task_1.api_name
-    task_3.save(update_fields=['revert_task'])
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    available_tasks, is_blocked = service._get_available_revert_tasks(
-        task=task_3,
-        revert_from_tasks_ids=[task_4.id],
-    )
-
-    # assert
-    assert available_tasks == [task_1]
-    assert is_blocked is False
-
-
-def test__revert_is_possible__prev_tasks_blocked__add_to_blocked_and_root(
-    mocker,
-):
-
-    """ All previous tasks have active descendants: the task is added
-        to blocked tasks and, as it has no available previous tasks,
-        to root tasks, return False """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task_2 = workflow.tasks.get(number=2)
-    revert_from_task = workflow.tasks.get(number=3)
-    revert_from_tasks_ids = [revert_from_task.id]
-    mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        return_value=([], True),
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    root_tasks = []
-    blocked_tasks = []
-
-    # act
-    result = service._revert_is_possible(
-        revert_to_tasks=[task_2],
-        revert_from_tasks_ids=revert_from_tasks_ids,
-        root_tasks=root_tasks,
-        blocked_tasks=blocked_tasks,
-    )
-
-    # assert
-    assert result is False
-    assert root_tasks == [task_2]
-    assert blocked_tasks == [task_2]
-    get_available_revert_tasks_mock.assert_called_once_with(
-        task=task_2,
-        revert_from_tasks_ids=revert_from_tasks_ids,
-    )
-
-
-def test__revert_is_possible__next_depth_blocked__add_to_passed_lists(
-    mocker,
-):
-
-    """ The previous task is blocked by active descendants:
-        it is added to the root and blocked tasks
-        passed through the recursive call, return False """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task_1 = workflow.tasks.get(number=1)
-    task_2 = workflow.tasks.get(number=2)
-    revert_from_task = workflow.tasks.get(number=3)
-    revert_from_tasks_ids = [revert_from_task.id]
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        side_effect=[([task_1], False), ([], True)],
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    root_tasks = []
-    blocked_tasks = []
-
-    # act
-    result = service._revert_is_possible(
-        revert_to_tasks=[task_2],
-        revert_from_tasks_ids=revert_from_tasks_ids,
-        root_tasks=root_tasks,
-        blocked_tasks=blocked_tasks,
-    )
-
-    # assert
-    assert result is False
-    assert root_tasks == [task_1]
-    assert blocked_tasks == [task_1]
-    assert execute_conditions_mock.call_count == 2
-    execute_conditions_mock.assert_has_calls([
-        mocker.call(task_2),
-        mocker.call(task_1),
-    ])
-    assert get_available_revert_tasks_mock.call_count == 2
-    get_available_revert_tasks_mock.assert_has_calls([
-        mocker.call(
-            task=task_2,
-            revert_from_tasks_ids=revert_from_tasks_ids,
-        ),
-        mocker.call(
-            task=task_1,
-            revert_from_tasks_ids=revert_from_tasks_ids,
-        ),
-    ])
-
-
-def test__validate_revert_is_possible__prev_tasks_blocked__raise(mocker):
-
-    """ Skipped on return task, all its previous tasks have
-        active descendants: raise MSG_PW_0096 """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task_2 = workflow.tasks.get(number=2)
-    task_2.skip_on_return = True
-    task_2.save(update_fields=['skip_on_return'])
-    revert_from_task = workflow.tasks.get(number=3)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.START_TASK), False,
-        ),
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        return_value=([], True),
-    )
-    revert_is_possible_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._revert_is_possible',
+    _mock_revert_is_possible(
+        mocker,
+        result=True,
+        not_started_tasks=[task_1],
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
@@ -11123,980 +11163,113 @@ def test__validate_revert_is_possible__prev_tasks_blocked__raise(mocker):
     with pytest.raises(exceptions.RevertToSkippedTask) as ex:
         service._validate_revert_is_possible(
             revert_to_tasks=[task_2],
-            revert_from_tasks=[revert_from_task],
+            revert_from_tasks=[workflow.tasks.get(number=3)],
         )
 
     # assert
-    assert ex.value.message == messages.MSG_PW_0096(task_2.name)
-    execute_conditions_mock.assert_called_once_with(task_2)
-    get_available_revert_tasks_mock.assert_called_once_with(
-        task=task_2,
-        revert_from_tasks_ids=[revert_from_task.id],
-    )
-    revert_is_possible_mock.assert_not_called()
+    assert ex.value.message == messages.MSG_PW_0097(task_1.name)
 
 
-def test__validate_revert_is_possible__next_depth_blocked__raise(mocker):
-
-    """ A previous task deeper in the chain is blocked
-        by active descendants: the next depth tasks exist,
-        raise MSG_PW_0080 with the revert to task name """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=4)
-    task_2 = workflow.tasks.get(number=2)
-    task_3 = workflow.tasks.get(number=3)
-    revert_from_task = workflow.tasks.get(number=4)
-    mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        return_value=([task_2], False),
-    )
-
-    def revert_is_possible(root_tasks, blocked_tasks, **kwargs):
-        root_tasks.append(task_2)
-        blocked_tasks.append(task_2)
-        return False
-
-    revert_is_possible_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._revert_is_possible',
-        side_effect=revert_is_possible,
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
-        service._validate_revert_is_possible(
-            revert_to_tasks=[task_3],
-            revert_from_tasks=[revert_from_task],
-        )
-
-    # assert
-    assert ex.value.message == messages.MSG_PW_0080(task_3.name)
-    revert_is_possible_mock.assert_called_once_with(
-        revert_to_tasks=[task_2],
-        revert_from_tasks_ids=[revert_from_task.id],
-        root_tasks=[task_2],
-        blocked_tasks=[task_2],
-    )
-
-
-def test__validate_revert_is_possible__no_tasks__raise_first_task(mocker):
-
-    """ No revert tasks: raise first task cannot be reverted """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    revert_from_task = workflow.tasks.get(number=1)
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    revert_to_tasks = []
-
-    # act
-    with pytest.raises(exceptions.FirstTaskCannotBeReverted) as ex:
-        service._validate_revert_is_possible(
-            revert_to_tasks=revert_to_tasks,
-            revert_from_tasks=[revert_from_task],
-        )
-
-    # assert
-    assert ex.value.message == messages.MSG_PW_0078
-
-
-def test__validate_revert_is_possible__start_action__return_true(mocker):
-
-    """ Revert task has start action: return True """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    revert_from_task = workflow.tasks.get(number=2)
-    revert_to_tasks = [task]
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.START_TASK),
-            False,
-        ),
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    result = service._validate_revert_is_possible(
-        revert_to_tasks=revert_to_tasks,
-        revert_from_tasks=[revert_from_task],
-    )
-
-    # assert
-    assert result is True
-    execute_conditions_mock.assert_called_once_with(task)
-
-
-def test__validate_revert_is_possible__next_depth_possible__true(mocker):
-
-    """ Previous task has start action: return True """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    child_task = workflow.tasks.get(number=2)
-    revert_from_task = workflow.tasks.get(number=3)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[child_task],
-    )
-    active_descendant_exist_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
-        return_value=False,
-    )
-    revert_possible_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._revert_is_possible',
-        return_value=True,
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    revert_to_tasks = [task]
-
-    # act
-    result = service._validate_revert_is_possible(
-        revert_to_tasks=revert_to_tasks,
-        revert_from_tasks=[revert_from_task],
-    )
-
-    # assert
-    assert result is True
-    active_descendant_exist_mock.assert_called_once_with(
-        child_task,
-        revert_from_tasks_ids=[revert_from_task.id],
-    )
-    revert_possible_mock.assert_called_once_with(
-        revert_to_tasks=[child_task],
-        revert_from_tasks_ids=[revert_from_task.id],
-        root_tasks=[],
-        blocked_tasks=[],
-    )
-    execute_conditions_mock.assert_called_once_with(task)
-    get_revert_tasks_mock.assert_called_once_with()
-
-
-def test__validate_revert_is_possible__next_depth_not_possible__raise(
+def test__validate_revert_is_possible__root_skip_on_return__raise_0092(
     mocker,
 ):
 
-    """ Previous tasks cannot be started: raise MSG_PW_0080 """
-
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    child_task = workflow.tasks.get(number=2)
-    revert_from_task = workflow.tasks.get(number=3)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[child_task],
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
-        return_value=False,
-    )
-    revert_is_possible_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._revert_is_possible',
-        return_value=False,
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    revert_to_tasks = [task]
-
-    # act
-    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
-        service._validate_revert_is_possible(
-            revert_to_tasks=revert_to_tasks,
-            revert_from_tasks=[revert_from_task],
-        )
-
-    # assert
-    assert ex.value.message == messages.MSG_PW_0080(task.name)
-    execute_conditions_mock.assert_called_once_with(task)
-    get_revert_tasks_mock.assert_called_once_with()
-    revert_is_possible_mock.assert_called_once_with(
-        revert_to_tasks=[child_task],
-        revert_from_tasks_ids=[revert_from_task.id],
-        root_tasks=[],
-        blocked_tasks=[],
-    )
-
-
-def test__validate_revert_is_possible__no_depth_not_possible__raise(
-    mocker,
-):
-
-    """ Root task without start action: raise MSG_PW_0079 """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    revert_from_task = workflow.tasks.get(number=2)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[],
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    revert_to_tasks = [task]
-
-    # act
-    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
-        service._validate_revert_is_possible(
-            revert_to_tasks=revert_to_tasks,
-            revert_from_tasks=[revert_from_task],
-        )
-
-    # assert
-    assert ex.value.message == messages.MSG_PW_0079(task.name)
-    execute_conditions_mock.assert_called_once_with(task)
-    get_revert_tasks_mock.assert_called_once_with()
-
-
-def test__revert_is_possible__start_action_skip_on_return__return_false(
-    mocker,
-):
-
-    """ Start action but skip on return: return False """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.skip_on_return = True
-    task.save(update_fields=['skip_on_return'])
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.START_TASK), False,
-        ),
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[],
-    )
-    revert_from_task = workflow.tasks.get(number=2)
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    root_tasks = []
-
-    # act
-    result = service._revert_is_possible(
-        revert_to_tasks=[task],
-        revert_from_tasks_ids=[revert_from_task.id],
-        root_tasks=root_tasks,
-    )
-
-    # assert
-    assert result is False
-    assert root_tasks == [task]
-    execute_conditions_mock.assert_called_once_with(task)
-    get_revert_tasks_mock.assert_called_once_with()
-
-
-def test__revert_is_possible__no_revert_tasks__add_to_root_tasks(mocker):
-
-    """ Task without revert tasks is added to root tasks """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task_1 = workflow.tasks.get(number=1)
-    task_2 = workflow.tasks.get(number=2)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        side_effect=[[task_1], []],
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
-        return_value=False,
-    )
-    revert_from_task = workflow.tasks.get(number=3)
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    root_tasks = []
-
-    # act
-    result = service._revert_is_possible(
-        revert_to_tasks=[task_2],
-        revert_from_tasks_ids=[revert_from_task.id],
-        root_tasks=root_tasks,
-    )
-
-    # assert
-    assert result is False
-    assert root_tasks == [task_1]
-    assert execute_conditions_mock.call_count == 2
-    execute_conditions_mock.assert_has_calls(
-        [
-            mocker.call(task_2),
-            mocker.call(task_1),
-        ],
-        any_order=True,
-    )
-    assert get_revert_tasks_mock.call_count == 2
-    get_revert_tasks_mock.assert_has_calls(
-        [
-            mocker.call(),
-            mocker.call(),
-        ],
-        any_order=True,
-    )
-
-
-def test__validate_revert_is_possible__start_action_skip_on_return__raise(
-    mocker,
-):
-
-    """ First task skipped on return: raise MSG_PW_0092 """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    task.skip_on_return = True
-    task.save(update_fields=['skip_on_return'])
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.START_TASK), False,
-        ),
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[],
-    )
-    revert_from_task = workflow.tasks.get(number=2)
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
-        service._validate_revert_is_possible(
-            revert_to_tasks=[task],
-            revert_from_tasks=[revert_from_task],
-        )
-
-    # assert
-    assert ex.value.message == messages.MSG_PW_0092(task.name)
-    execute_conditions_mock.assert_called_once_with(task)
-    get_revert_tasks_mock.assert_called_once_with()
-
-
-def test__validate_revert_is_possible__root_skip_on_return_with_parents__raise(
-    mocker,
-):
-
-    """ Skipped on return task has parents: raise MSG_PW_0079 """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=2)
-    task.skip_on_return = True
-    task.save(update_fields=['skip_on_return'])
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        return_value=[],
-    )
-    revert_from_task = workflow.tasks.get(number=3)
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
-        service._validate_revert_is_possible(
-            revert_to_tasks=[task],
-            revert_from_tasks=[revert_from_task],
-        )
-
-    # assert
-    assert ex.value.message == messages.MSG_PW_0079(task.name)
-    execute_conditions_mock.assert_called_once_with(task)
-    get_revert_tasks_mock.assert_called_once_with()
-
-
-def test__validate_revert_is_possible__next_depth_root_skipped__raise(mocker):
-
-    """ Previous root task skipped on return: raise MSG_PW_0092 """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=3)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
     task_1 = workflow.tasks.get(number=1)
     task_1.skip_on_return = True
     task_1.save(update_fields=['skip_on_return'])
-    task_2 = workflow.tasks.get(number=2)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        side_effect=[[task_1], []],
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
-        return_value=False,
-    )
-    revert_from_task = workflow.tasks.get(number=3)
+    _mock_revert_is_possible(mocker, root_tasks=[task_1])
     service = WorkflowActionService(user=owner, workflow=workflow)
 
     # act
     with pytest.raises(exceptions.RevertToSkippedTask) as ex:
         service._validate_revert_is_possible(
-            revert_to_tasks=[task_2],
-            revert_from_tasks=[revert_from_task],
+            revert_to_tasks=[task_1],
+            revert_from_tasks=[workflow.tasks.get(number=2)],
         )
 
     # assert
     assert ex.value.message == messages.MSG_PW_0092(task_1.name)
-    assert execute_conditions_mock.call_count == 2
-    execute_conditions_mock.assert_has_calls(
-        [
-            mocker.call(task_2),
-            mocker.call(task_1),
-        ],
-        any_order=True,
-    )
-    assert get_revert_tasks_mock.call_count == 2
-    get_revert_tasks_mock.assert_has_calls(
-        [
-            mocker.call(),
-            mocker.call(),
-        ],
-        any_order=True,
-    )
 
 
-def test__validate_revert_is_possible__next_depth_root_not_skipped__raise(
+def test__validate_revert_is_possible__prev_tasks_checked__raise_0080(
     mocker,
 ):
 
-    """ Previous root task cannot be started: raise MSG_PW_0080 """
+    """ The return goes further back than the revert to task """
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=3)
+    workflow = create_test_workflow(user=owner, active_task_number=3)
     task_1 = workflow.tasks.get(number=1)
     task_2 = workflow.tasks.get(number=2)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.Task.get_revert_tasks',
-        side_effect=[[task_1], []],
-    )
-    mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._active_descendant_exist',
-        return_value=False,
-    )
-    revert_from_task = workflow.tasks.get(number=3)
+    _mock_revert_is_possible(mocker, root_tasks=[task_1])
     service = WorkflowActionService(user=owner, workflow=workflow)
 
     # act
     with pytest.raises(exceptions.RevertToSkippedTask) as ex:
         service._validate_revert_is_possible(
             revert_to_tasks=[task_2],
-            revert_from_tasks=[revert_from_task],
+            revert_from_tasks=[workflow.tasks.get(number=3)],
         )
 
     # assert
     assert ex.value.message == messages.MSG_PW_0080(task_2.name)
-    assert execute_conditions_mock.call_count == 2
-    execute_conditions_mock.assert_has_calls(
-        [
-            mocker.call(task_2),
-            mocker.call(task_1),
-        ],
-        any_order=True,
-    )
-    assert get_revert_tasks_mock.call_count == 2
-    get_revert_tasks_mock.assert_has_calls(
-        [
-            mocker.call(),
-            mocker.call(),
-        ],
-        any_order=True,
-    )
 
 
-def test__revert_is_possible__empty_revert_to_tasks__return_false(mocker):
-
-    """ Empty revert to tasks """
+def test__validate_revert_is_possible__blocked__raise_0096(mocker):
 
     # arrange
     account = create_test_account()
     owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    revert_from_task = workflow.tasks.get(number=2)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    result = service._revert_is_possible(
-        revert_to_tasks=[],
-        revert_from_tasks_ids=[revert_from_task.id],
-    )
-
-    # assert
-    assert result is False
-    execute_conditions_mock.assert_not_called()
-    get_available_revert_tasks_mock.assert_not_called()
-
-
-def test__revert_is_possible__end_workflow_action__return_true(mocker):
-
-    """ End workflow action """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    revert_from_task = workflow.tasks.get(number=2)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.END_WORKFLOW), True,
-        ),
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    result = service._revert_is_possible(
-        revert_to_tasks=[task],
-        revert_from_tasks_ids=[revert_from_task.id],
-    )
-
-    # assert
-    assert result is True
-    execute_conditions_mock.assert_called_once_with(task)
-    get_available_revert_tasks_mock.assert_not_called()
-
-
-def test__revert_is_possible__skip_task_action__add_to_root_tasks(mocker):
-
-    """ Skip task action """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    revert_from_task = workflow.tasks.get(number=2)
-    revert_from_tasks_ids = [revert_from_task.id]
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.SKIP_TASK), True,
-        ),
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        return_value=([], False),
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    root_tasks = []
-    blocked_tasks = []
-
-    # act
-    result = service._revert_is_possible(
-        revert_to_tasks=[task],
-        revert_from_tasks_ids=revert_from_tasks_ids,
-        root_tasks=root_tasks,
-        blocked_tasks=blocked_tasks,
-    )
-
-    # assert
-    assert result is False
-    assert root_tasks == [task]
-    assert blocked_tasks == []
-    execute_conditions_mock.assert_called_once_with(task)
-    get_available_revert_tasks_mock.assert_called_once_with(
-        task=task,
-        revert_from_tasks_ids=revert_from_tasks_ids,
-    )
-
-
-def test__revert_is_possible__second_task_possible__return_true(mocker):
-
-    """ Second task possible """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task_1 = workflow.tasks.get(number=1)
+    workflow = create_test_workflow(user=owner, active_task_number=3)
     task_2 = workflow.tasks.get(number=2)
-    revert_from_task = workflow.tasks.get(number=3)
-    revert_from_tasks_ids = [revert_from_task.id]
-    start_action = mocker.Mock(__name__=ConditionAction.START_TASK)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        side_effect=[(None, False), (start_action, False)],
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        return_value=([], False),
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-    root_tasks = []
-
-    # act
-    result = service._revert_is_possible(
-        revert_to_tasks=[task_1, task_2],
-        revert_from_tasks_ids=revert_from_tasks_ids,
-        root_tasks=root_tasks,
-    )
-
-    # assert
-    assert result is True
-    assert root_tasks == [task_1]
-    assert execute_conditions_mock.call_count == 2
-    execute_conditions_mock.assert_has_calls(
-        [
-            mocker.call(task_1),
-            mocker.call(task_2),
-        ],
-        any_order=True,
-    )
-    get_available_revert_tasks_mock.assert_called_once_with(
-        task=task_1,
-        revert_from_tasks_ids=revert_from_tasks_ids,
-    )
-
-
-def test__validate_revert_is_possible__end_workflow_action__return_true(
-    mocker,
-):
-
-    """ End workflow action """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=1)
-    revert_from_task = workflow.tasks.get(number=2)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.END_WORKFLOW), True,
-        ),
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-    )
-    revert_is_possible_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._revert_is_possible',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    result = service._validate_revert_is_possible(
-        revert_to_tasks=[task],
-        revert_from_tasks=[revert_from_task],
-    )
-
-    # assert
-    assert result is True
-    execute_conditions_mock.assert_called_once_with(task)
-    get_available_revert_tasks_mock.assert_not_called()
-    revert_is_possible_mock.assert_not_called()
-
-
-def test__validate_revert_is_possible__many_revert_from_tasks__pass_ids(
-    mocker,
-):
-
-    """ Many revert from tasks """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner, tasks_count=4)
-    task_1 = workflow.tasks.get(number=1)
-    task_2 = workflow.tasks.get(number=2)
-    revert_from_task_1 = workflow.tasks.get(number=3)
-    revert_from_task_2 = workflow.tasks.get(number=4)
-    revert_from_tasks_ids = [revert_from_task_1.id, revert_from_task_2.id]
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        return_value=([task_1], False),
-    )
-    revert_is_possible_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._revert_is_possible',
-        return_value=True,
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    result = service._validate_revert_is_possible(
-        revert_to_tasks=[task_2],
-        revert_from_tasks=[revert_from_task_1, revert_from_task_2],
-    )
-
-    # assert
-    assert result is True
-    execute_conditions_mock.assert_called_once_with(task_2)
-    get_available_revert_tasks_mock.assert_called_once_with(
-        task=task_2,
-        revert_from_tasks_ids=revert_from_tasks_ids,
-    )
-    revert_is_possible_mock.assert_called_once_with(
-        revert_to_tasks=[task_1],
-        revert_from_tasks_ids=revert_from_tasks_ids,
-        root_tasks=[],
-        blocked_tasks=[],
-    )
-
-
-def test__validate_revert_is_possible__second_revert_to_task__return_true(
-    mocker,
-):
-
-    """ Second revert to task possible """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task_1 = workflow.tasks.get(number=1)
-    task_2 = workflow.tasks.get(number=2)
-    revert_from_task = workflow.tasks.get(number=3)
-    start_action = mocker.Mock(__name__=ConditionAction.START_TASK)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        side_effect=[(None, False), (start_action, False)],
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        return_value=([], False),
-    )
-    revert_is_possible_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._revert_is_possible',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    result = service._validate_revert_is_possible(
-        revert_to_tasks=[task_1, task_2],
-        revert_from_tasks=[revert_from_task],
-    )
-
-    # assert
-    assert result is True
-    assert execute_conditions_mock.call_count == 2
-    execute_conditions_mock.assert_has_calls(
-        [
-            mocker.call(task_1),
-            mocker.call(task_2),
-        ],
-        any_order=True,
-    )
-    get_available_revert_tasks_mock.assert_called_once_with(
-        task=task_1,
-        revert_from_tasks_ids=[revert_from_task.id],
-    )
-    revert_is_possible_mock.assert_not_called()
-
-
-def test__validate_revert_is_possible__not_all_root_skipped__raise_0079(
-    mocker,
-):
-
-    """ Not all root tasks skipped """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task_1 = workflow.tasks.get(number=1)
-    task_1.skip_on_return = True
-    task_1.save(update_fields=['skip_on_return'])
-    task_2 = workflow.tasks.get(number=2)
-    revert_from_task = workflow.tasks.get(number=3)
-    revert_from_tasks_ids = [revert_from_task.id]
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(None, False),
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        return_value=([], False),
-    )
-    revert_is_possible_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._revert_is_possible',
+    _mock_revert_is_possible(
+        mocker,
+        root_tasks=[task_2],
+        blocked_tasks=[task_2],
     )
     service = WorkflowActionService(user=owner, workflow=workflow)
 
     # act
     with pytest.raises(exceptions.RevertToSkippedTask) as ex:
         service._validate_revert_is_possible(
-            revert_to_tasks=[task_1, task_2],
-            revert_from_tasks=[revert_from_task],
+            revert_to_tasks=[task_2],
+            revert_from_tasks=[workflow.tasks.get(number=3)],
+        )
+
+    # assert
+    assert ex.value.message == messages.MSG_PW_0096(task_2.name)
+
+
+def test__validate_revert_is_possible__root_not_skip_on_return__raise_0079(
+    mocker,
+):
+
+    """ The revert to task is skipped by a condition
+        and there are no tasks before it """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=2)
+    task_1 = workflow.tasks.get(number=1)
+    _mock_revert_is_possible(mocker, root_tasks=[task_1])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
+        service._validate_revert_is_possible(
+            revert_to_tasks=[task_1],
+            revert_from_tasks=[workflow.tasks.get(number=2)],
         )
 
     # assert
     assert ex.value.message == messages.MSG_PW_0079(task_1.name)
-    assert execute_conditions_mock.call_count == 2
-    execute_conditions_mock.assert_has_calls(
-        [
-            mocker.call(task_1),
-            mocker.call(task_2),
-        ],
-        any_order=True,
-    )
-    assert get_available_revert_tasks_mock.call_count == 2
-    get_available_revert_tasks_mock.assert_has_calls(
-        [
-            mocker.call(
-                task=task_1,
-                revert_from_tasks_ids=revert_from_tasks_ids,
-            ),
-            mocker.call(
-                task=task_2,
-                revert_from_tasks_ids=revert_from_tasks_ids,
-            ),
-        ],
-        any_order=True,
-    )
-    revert_is_possible_mock.assert_not_called()
-
-
-def test__validate_revert_is_possible__skip_task_action__raise_0079(mocker):
-
-    """ Skip task action """
-
-    # arrange
-    account = create_test_account()
-    owner = create_test_owner(account=account)
-    workflow = create_test_workflow(user=owner)
-    task = workflow.tasks.get(number=2)
-    revert_from_task = workflow.tasks.get(number=3)
-    execute_conditions_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '.execute_conditions',
-        return_value=(
-            mocker.Mock(__name__=ConditionAction.SKIP_TASK), True,
-        ),
-    )
-    get_available_revert_tasks_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._get_available_revert_tasks',
-        return_value=([], False),
-    )
-    revert_is_possible_mock = mocker.patch(
-        'src.processes.services.workflow_action.WorkflowActionService'
-        '._revert_is_possible',
-    )
-    service = WorkflowActionService(user=owner, workflow=workflow)
-
-    # act
-    with pytest.raises(exceptions.RevertToSkippedTask) as ex:
-        service._validate_revert_is_possible(
-            revert_to_tasks=[task],
-            revert_from_tasks=[revert_from_task],
-        )
-
-    # assert
-    assert ex.value.message == messages.MSG_PW_0079(task.name)
-    execute_conditions_mock.assert_called_once_with(task)
-    get_available_revert_tasks_mock.assert_called_once_with(
-        task=task,
-        revert_from_tasks_ids=[revert_from_task.id],
-    )
-    revert_is_possible_mock.assert_not_called()
 
 
 def test__deactivate_task__no_action_delayed_direct_status__end_delay(mocker):
@@ -19037,17 +18210,17 @@ def test_revert__starter_substitute__delegation_restored(
         account_id=account.id,
         task_data=task.get_data_for_list(),
     )
-    reassign_restricted_permissions_for_task_mock.assert_called_once_with(
+    # The validation prepares the task and completes the starter shares
+    # too, its changes are rolled back
+    assert reassign_restricted_permissions_for_task_mock.call_count == 2
+    reassign_restricted_permissions_for_task_mock.assert_called_with(
         task=task,
         user=other_user,
     )
     schedule_sync_workflow_attachment_permissions_mock.assert_called_once_with(
         workflow.id,
     )
-    assert timezone_mock.now.call_count == 3
-    timezone_mock.now.assert_has_calls(
-        [mocker.call(), mocker.call(), mocker.call()],
-    )
+    assert timezone_mock.now.call_count == 5
 
 
 @pytest.mark.parametrize(

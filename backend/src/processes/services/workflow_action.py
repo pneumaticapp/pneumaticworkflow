@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from typing import Callable, Iterable, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -678,30 +678,14 @@ class WorkflowActionService:
             force_save=True,
         )
         task_service.set_due_date_from_template()
-        performers_qst = (
-            TaskPerformer.objects
-            .by_workflow(self.workflow.id)
-            .with_tasks_after(task)
-        )
-        (
-            performers_qst
-            .type_user_or_group()
-            .update(is_completed=False, date_completed=None)
-        )
-        performers_qst.type_group_user().delete()
-        if task.skip_for_starter:
-            self._complete_task_for_starter(task=task)
-            if (
-                not self.workflow.is_external
-                and task.require_completion_by_all
-                and task.can_be_completed()
-            ):
-                self.skip_task(
-                    task=task,
-                    is_returned=is_returned,
-                    task_prepared=True,
-                )
-                return
+        self._reset_performers_completion(task)
+        if self._is_skipped_for_starter_on_start(task):
+            self.skip_task(
+                task=task,
+                is_returned=is_returned,
+                task_prepared=True,
+            )
+            return
 
         # if task force snoozed then start task event already exists
         # but if task returned then
@@ -791,6 +775,38 @@ class WorkflowActionService:
         if not is_returned:
             self._start_next_tasks()
 
+    def _reset_performers_completion(self, task: Task):
+
+        """ Reset performers completion of the task and the tasks
+            after it, delete the group users performers """
+
+        performers_qst = (
+            TaskPerformer.objects
+            .by_workflow(self.workflow.id)
+            .with_tasks_after(task)
+        )
+        (
+            performers_qst
+            .type_user_or_group()
+            .update(is_completed=False, date_completed=None)
+        )
+        performers_qst.type_group_user().delete()
+
+    def _is_skipped_for_starter_on_start(self, task: Task) -> bool:
+
+        """ Complete the shares waived for the starter and return True
+            if the started task has nobody else to wait for:
+            "skip for starter" skips it """
+
+        if not task.skip_for_starter:
+            return False
+        self._complete_task_for_starter(task=task)
+        return (
+            not self.workflow.is_external
+            and task.require_completion_by_all
+            and task.can_be_completed()
+        )
+
     def _get_parent_tasks(self, task: Task):
 
         """ Return the task parents in the current workflow """
@@ -803,21 +819,28 @@ class WorkflowActionService:
     def _active_descendant_exist(
         self,
         task: Task,
-        revert_from_tasks_ids: Optional[Iterable[int]] = None,
     ) -> bool:
 
         """ Return True if any task after the passed one is active
-            or delayed, except the tasks the workflow is returned from.
-            By default the tasks the current return is running from """
+            or delayed, except the tasks the workflow is returned from """
 
-        if revert_from_tasks_ids is None:
-            revert_from_tasks_ids = self._revert_from_tasks_ids
         query = GetActiveDescendantQuery(
             workflow_id=self.workflow.id,
             task_api_name=task.api_name,
-            revert_from_tasks_ids=revert_from_tasks_ids,
+            revert_from_tasks_ids=self._revert_from_tasks_ids,
         )
         return RawSqlExecutor.exists(*query.get_sql())
+
+    def _get_return_to_parent_tasks(self, child_task: Task) -> List[Task]:
+
+        """ Return the parent tasks the return can go to:
+            without active descendants, their other branch
+            is not in progress """
+
+        return [
+            task for task in self._get_parent_tasks(child_task)
+            if not self._active_descendant_exist(task)
+        ]
 
     def _reset_not_started_task(self, task: Task):
 
@@ -837,14 +860,8 @@ class WorkflowActionService:
 
         """ Run condition actions of the parent tasks in return mode. """
 
-        parent_tasks = self._get_parent_tasks(child_task)
-        return_to_tasks = [
-            task for task in parent_tasks
-            if not self._active_descendant_exist(task)
-        ]
-        actions, not_started_tasks = self._get_return_actions(
-            return_to_tasks,
-        )
+        return_to_tasks = self._get_return_to_parent_tasks(child_task)
+        actions, not_started_tasks = self._get_return_actions(return_to_tasks)
         for task in not_started_tasks:
             if task.id in self._returned_tasks_ids:
                 continue
@@ -1507,98 +1524,94 @@ class WorkflowActionService:
                 self.complete_task(task=task)
         return task
 
-    def _get_not_skipped_revert_task(self, task: Task) -> Optional[Task]:
-
-        """ Return the task or the nearest previous task
-            that would not be skipped by conditions """
-
-        action_method, _ = self.execute_conditions(task)
-        if action_method and action_method.__name__ in (
-            ConditionAction.START_TASK,
-            ConditionAction.END_WORKFLOW,
-        ):
-            return task
-
-        revert_to_tasks = task.get_revert_tasks()
-        if not revert_to_tasks:
-            return None
-        for revert_to_task in revert_to_tasks:
-            if self._get_not_skipped_revert_task(revert_to_task) is not None:
-                return revert_to_task
-        return None
-
-    def _get_available_revert_tasks(
+    def _prev_revert_is_possible(
         self,
         task: Task,
-        revert_from_tasks_ids: List[int],
-    ) -> Tuple[List[Task], bool]:
+        revert_results: Dict[int, bool],
+        root_tasks: List[Task],
+        blocked_tasks: List[Task],
+        not_started_tasks: List[Task],
+    ) -> bool:
 
-        """ Return pair:
-            - previous tasks of the passed one the return can go to:
-              without active descendants, as in "_start_prev_tasks"
-            - marker, that indicates if all previous tasks are excluded
-              because of active descendants """
+        """ Return True if the return from the skipped or not started
+            task to its parent tasks starts any task, as in
+            "_start_prev_tasks" """
 
-        prev_tasks = list(task.get_revert_tasks())
-        available_tasks = [
-            prev_task for prev_task in prev_tasks
-            if not self._active_descendant_exist(
-                prev_task,
-                revert_from_tasks_ids=revert_from_tasks_ids,
-            )
-        ]
-        is_blocked = bool(prev_tasks) and not available_tasks
-        return available_tasks, is_blocked
+        return_to_tasks = self._get_return_to_parent_tasks(task)
+        if not return_to_tasks:
+            if task.parents:
+                blocked_tasks.append(task)
+            root_tasks.append(task)
+            return False
+        return self._revert_is_possible(
+            revert_to_tasks=return_to_tasks,
+            revert_results=revert_results,
+            root_tasks=root_tasks,
+            blocked_tasks=blocked_tasks,
+            not_started_tasks=not_started_tasks,
+        )
 
     def _revert_is_possible(
         self,
-        revert_to_tasks: Iterable[Task],
-        revert_from_tasks_ids: List[int],
-        root_tasks: Optional[List[Task]] = None,
-        blocked_tasks: Optional[List[Task]] = None,
+        revert_to_tasks: List[Task],
+        revert_results: Dict[int, bool],
+        root_tasks: List[Task],
+        blocked_tasks: List[Task],
+        not_started_tasks: List[Task],
     ) -> bool:
 
-        """ Return True if any task in the chain can be started on return.
-            Tasks without previous tasks are collected into "root_tasks",
-            tasks whose previous tasks all have active descendants
-            are collected into "blocked_tasks" """
+        """ Return True if the return to any of the tasks starts a task
+            or ends the workflow. The actions are resolved by the return
+            methods, the result of each task is saved
+            into "revert_results". Collect:
+            - "root_tasks": skipped or not started tasks without
+              parent tasks to return to
+            - "blocked_tasks": the tasks whose parents all have
+              active descendants
+            - "not_started_tasks": the tasks with not passed start
+              condition and no started task before them: they stay
+              pending and are never started
+            The checked tasks are changed in the database: call it only
+            inside a rolled back transaction """
 
-        if root_tasks is None:
-            root_tasks = []
-        if blocked_tasks is None:
-            blocked_tasks = []
-        for revert_to_task in revert_to_tasks:
-            action_method, _ = self.execute_conditions(revert_to_task)
-            if (
-                action_method
-                and action_method.__name__ in (
-                    ConditionAction.START_TASK,
-                    ConditionAction.END_WORKFLOW,
-                )
-                and not revert_to_task.skip_on_return
-            ):
-                return True
-
-            prev_revert_to_tasks, is_blocked = (
-                self._get_available_revert_tasks(
-                    task=revert_to_task,
-                    revert_from_tasks_ids=revert_from_tasks_ids,
-                )
-            )
-            if is_blocked:
-                blocked_tasks.append(revert_to_task)
-            if prev_revert_to_tasks:
-                revert_is_possible = self._revert_is_possible(
-                    revert_to_tasks=prev_revert_to_tasks,
-                    revert_from_tasks_ids=revert_from_tasks_ids,
-                    root_tasks=root_tasks,
-                    blocked_tasks=blocked_tasks,
-                )
-                if revert_is_possible:
-                    return True
+        actions, tasks_not_started = self._get_return_actions(
+            [
+                task for task in revert_to_tasks
+                if task.id not in revert_results
+            ],
+        )
+        prev_kwargs = {
+            'revert_results': revert_results,
+            'root_tasks': root_tasks,
+            'blocked_tasks': blocked_tasks,
+            'not_started_tasks': not_started_tasks,
+        }
+        for action_method, task, _ in actions:
+            action_name = action_method.__name__
+            is_started = action_name == ConditionAction.END_WORKFLOW
+            if action_name == ConditionAction.START_TASK:
+                if task.skip_for_starter:
+                    # "continue_task" checks the activated task
+                    # with reset performers completion
+                    task.status = TaskStatus.ACTIVE
+                    task.save(update_fields=['status'])
+                    self._reset_performers_completion(task)
+                is_started = not self._is_skipped_for_starter_on_start(task)
+            if is_started:
+                revert_results[task.id] = True
             else:
-                root_tasks.append(revert_to_task)
-        return False
+                revert_results[task.id] = self._prev_revert_is_possible(
+                    task=task,
+                    **prev_kwargs,
+                )
+        for task in tasks_not_started:
+            revert_results[task.id] = self._prev_revert_is_possible(
+                task=task,
+                **prev_kwargs,
+            )
+            if not revert_results[task.id]:
+                not_started_tasks.append(task)
+        return any(revert_results[task.id] for task in revert_to_tasks)
 
     def _validate_revert_is_possible(
         self,
@@ -1606,60 +1619,51 @@ class WorkflowActionService:
         revert_from_tasks: List[Task],
     ):
 
-        """ Return True if the workflow can return to any of the tasks
-            or their previous tasks, otherwise raise the reason error """
+        """ Raise the reason error if the return does not start any task
+            or leaves a not started task pending with nothing to start it.
+            The check runs the return methods, which prepare the tasks
+            fields and performers: the changes are rolled back, the methods
+            must not have side effects outside the database
+            without "transaction.on_commit" """
 
         if not revert_to_tasks:
             raise exceptions.FirstTaskCannotBeReverted
 
-        revert_from_tasks_ids = [e.id for e in revert_from_tasks]
+        revert_results = {}
         root_tasks = []
         blocked_tasks = []
-        next_depth_revert_tasks_exists = False
-        for revert_to_task in revert_to_tasks:
-            action_method, _ = self.execute_conditions(revert_to_task)
-            if (
-                action_method
-                and action_method.__name__ in (
-                    ConditionAction.START_TASK,
-                    ConditionAction.END_WORKFLOW,
-                )
-                and not revert_to_task.skip_on_return
-            ):
-                return True
-
-            next_depth_revert_to_tasks, is_blocked = (
-                self._get_available_revert_tasks(
-                    task=revert_to_task,
-                    revert_from_tasks_ids=revert_from_tasks_ids,
-                )
-            )
-            if is_blocked:
-                blocked_tasks.append(revert_to_task)
-            if next_depth_revert_to_tasks:
-                next_depth_revert_tasks_exists = True
+        not_started_tasks = []
+        self._revert_from_tasks_ids = [e.id for e in revert_from_tasks]
+        try:
+            with transaction.atomic():
                 revert_is_possible = self._revert_is_possible(
-                    revert_to_tasks=next_depth_revert_to_tasks,
-                    revert_from_tasks_ids=revert_from_tasks_ids,
+                    revert_to_tasks=revert_to_tasks,
+                    revert_results=revert_results,
                     root_tasks=root_tasks,
                     blocked_tasks=blocked_tasks,
+                    not_started_tasks=not_started_tasks,
                 )
-                if revert_is_possible:
-                    return True
-            else:
-                root_tasks.append(revert_to_task)
+                transaction.set_rollback(True)
+        finally:
+            self._revert_from_tasks_ids = None
+        for revert_to_task in revert_to_tasks:
+            revert_to_task.refresh_from_db()
 
-        if root_tasks:
-            all_root_tasks_is_skipped = True
-            for root_task in root_tasks:
-                if not (root_task.skip_on_return and not root_task.parents):
-                    all_root_tasks_is_skipped = False
-
-            if all_root_tasks_is_skipped:
-                raise exceptions.RevertToSkippedTask(
-                    messages.MSG_PW_0092(root_tasks[0].name),
-                )
-        if next_depth_revert_tasks_exists:
+        if not_started_tasks:
+            raise exceptions.RevertToSkippedTask(
+                messages.MSG_PW_0097(not_started_tasks[0].name),
+            )
+        if revert_is_possible:
+            return
+        if root_tasks and all(
+            root_task.skip_on_return and not root_task.parents
+            for root_task in root_tasks
+        ):
+            raise exceptions.RevertToSkippedTask(
+                messages.MSG_PW_0092(root_tasks[0].name),
+            )
+        root_tasks_ids = {task.id for task in root_tasks}
+        if any(task.id not in root_tasks_ids for task in revert_to_tasks):
             raise exceptions.RevertToSkippedTask(
                 messages.MSG_PW_0080(revert_to_tasks[0].name),
             )

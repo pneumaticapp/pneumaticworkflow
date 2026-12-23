@@ -205,3 +205,10 @@ MSG_PW_0096 = lambda task_name: format_lazy(
     ),
     task_name=task_name,
 )
+MSG_PW_0097 = lambda task_name: format_lazy(
+    _(
+        'Unable return to "{task_name}" because its start condition '
+        'is not passed and no task before it can be started.',
+    ),
+    task_name=task_name,
+)
