@@ -238,6 +238,56 @@ def test__validate_sum__non_number_fields__raise_exception():
     assert ex.value.message == fs_messages.MSG_FS_0003
 
 
+def test__validate_sum__empty_fields__raises():
+
+    """
+
+    Sum rule with no fields must be rejected.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user)
+    fieldset = FieldsetTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Fieldset',
+    )
+    ruleset = FieldSetTemplateRuleSet.objects.create(
+        fieldset=fieldset,
+        account=account,
+        template=template,
+    )
+    group_or = FieldSetTemplateRuleGroupOr.objects.create(
+        ruleset=ruleset,
+        account=account,
+        template=template,
+    )
+    group_and = FieldSetTemplateRuleGroupAnd.objects.create(
+        group_or=group_or,
+        account=account,
+        template=template,
+        operator=FieldSetRuleOperator.SUM_EQUAL,
+        value='10',
+    )
+    service = FieldsetTemplateRuleSetService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=ruleset,
+    )
+
+    # act & assert
+    with pytest.raises(
+        FieldsetTemplateRuleServiceException,
+    ) as exc_info:
+        service._validate_sum(group_and=group_and)
+
+    assert exc_info.value.message == fs_messages.MSG_FS_0022
+
+
 def test__validate_sum__all_fields_are_number__ok():
 
     """
@@ -258,6 +308,15 @@ def test__validate_sum__all_fields_are_number__ok():
         account=account,
         template=template,
     )
+    field_1 = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        fieldset=fieldset,
+        name='Field 1',
+        type=FieldType.NUMBER,
+        order=1,
+    )
+    ruleset.fields.add(field_1)
     group_or = FieldSetTemplateRuleGroupOr.objects.create(
         ruleset=ruleset,
         account=account,

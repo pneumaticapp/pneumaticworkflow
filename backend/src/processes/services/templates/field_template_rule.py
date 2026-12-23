@@ -4,7 +4,11 @@ from django.db import transaction
 
 from src.generics.base.service import BaseModelService
 from src.processes.enums import FieldRuleOperator
-from src.processes.messages.template import MSG_PT_0078, MSG_PT_0081
+from src.processes.messages.template import (
+    MSG_PT_0078,
+    MSG_PT_0081,
+    MSG_PT_0083,
+)
 from src.processes.models.templates.fields import (
     FieldTemplate,
     FieldTemplateRuleGroupAnd,
@@ -76,6 +80,10 @@ class FieldTemplateRuleSetService(RuleGroupsSyncMixin, BaseModelService):
         group_and: FieldTemplateRuleGroupAnd,
     ):
         if group_and.field:
+            if group_and.field == self.instance.field.api_name:
+                raise FieldTemplateRuleSetServiceException(
+                    message=MSG_PT_0083,
+                )
             source_field = self._get_source_field(group_and.field)
             if source_field is None:
                 raise FieldTemplateRuleSetServiceException(
