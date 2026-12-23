@@ -24,6 +24,7 @@ from src.processes.services.exceptions import (
     FieldsetTemplateInUseException,
     FieldsetTemplateInUseException2,
     FieldsetTemplateRuleSumMaxFieldsNotNumber,
+    FieldsetTemplateServiceException,
     FieldsetTemplateSharedIdMissing,
     FieldsetTemplateTemplateIdMissing,
 )
@@ -344,6 +345,14 @@ def test_create_rules__with_data__ok():
         account=account,
         name='Fieldset',
     )
+    field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        fieldset=fieldset,
+        name='Amount',
+        type=FieldType.NUMBER,
+        order=1,
+    )
     service = FieldSetTemplateService(
         user=user,
         is_superuser=False,
@@ -352,6 +361,7 @@ def test_create_rules__with_data__ok():
     )
     rulesets_data = [
         {
+            'fields': [field.api_name],
             'groups_or': [
                 {
                     'groups_and': [
@@ -374,6 +384,140 @@ def test_create_rules__with_data__ok():
     group_and = ruleset.groups_or.first().groups_and.first()
     assert group_and.operator == FieldSetRuleOperator.SUM_EQUAL
     assert group_and.value == '100'
+
+
+def test_create_rulesets__duplicate_api_name__raises():
+
+    """
+    Two rulesets with the same api_name in create_rulesets must raise.
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user, tasks_count=1)
+    fieldset = FieldsetTemplate.objects.create(
+        template=template,
+        account=account,
+        name='Fieldset',
+    )
+    field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        fieldset=fieldset,
+        name='Amount',
+        type=FieldType.NUMBER,
+        order=1,
+    )
+    service = FieldSetTemplateService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=fieldset,
+    )
+    rulesets_data = [
+        {
+            'api_name': 'ruleset-dup',
+            'fields': [field.api_name],
+            'groups_or': [
+                {
+                    'groups_and': [
+                        {
+                            'operator': FieldSetRuleOperator.SUM_EQUAL,
+                            'value': '100',
+                        },
+                    ],
+                },
+            ],
+        },
+        {
+            'api_name': 'ruleset-dup',
+            'fields': [field.api_name],
+            'groups_or': [
+                {
+                    'groups_and': [
+                        {
+                            'operator': FieldSetRuleOperator.SUM_EQUAL,
+                            'value': '200',
+                        },
+                    ],
+                },
+            ],
+        },
+    ]
+
+    # act & assert
+    with pytest.raises(FieldsetTemplateServiceException) as ex:
+        service.create_rulesets(rulesets_data=rulesets_data)
+
+    assert ex.value.message == fs_messages.MSG_FS_0023(api_name='ruleset-dup')
+
+
+def test_update_rulesets__duplicate_api_name__raises():
+
+    """
+    Two rulesets with the same api_name in update_rulesets must raise.
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user, tasks_count=1)
+    fieldset = FieldsetTemplate.objects.create(
+        template=template,
+        account=account,
+        name='Fieldset',
+    )
+    field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        fieldset=fieldset,
+        name='Amount',
+        type=FieldType.NUMBER,
+        order=1,
+    )
+    service = FieldSetTemplateService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=fieldset,
+    )
+    rulesets_data = [
+        {
+            'api_name': 'ruleset-dup',
+            'fields': [field.api_name],
+            'groups_or': [
+                {
+                    'groups_and': [
+                        {
+                            'operator': FieldSetRuleOperator.SUM_EQUAL,
+                            'value': '100',
+                        },
+                    ],
+                },
+            ],
+        },
+        {
+            'api_name': 'ruleset-dup',
+            'fields': [field.api_name],
+            'groups_or': [
+                {
+                    'groups_and': [
+                        {
+                            'operator': FieldSetRuleOperator.SUM_EQUAL,
+                            'value': '200',
+                        },
+                    ],
+                },
+            ],
+        },
+    ]
+
+    # act & assert
+    with pytest.raises(FieldsetTemplateServiceException) as ex:
+        service.update_rulesets(rulesets_data=rulesets_data)
+
+    assert ex.value.message == fs_messages.MSG_FS_0023(api_name='ruleset-dup')
 
 
 def test__create_related__default_params__ok(mocker):
@@ -1029,11 +1173,20 @@ def test_update_rules__orphan_rules__deleted():
         account=account,
         name='Fieldset',
     )
+    field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        fieldset=fieldset,
+        name='Amount',
+        type=FieldType.NUMBER,
+        order=1,
+    )
     ruleset_1 = FieldSetTemplateRuleSet.objects.create(
         account=account,
         fieldset=fieldset,
         api_name='ruleset-1',
     )
+    ruleset_1.fields.add(field)
     group_or_1 = FieldSetTemplateRuleGroupOr.objects.create(
         ruleset=ruleset_1,
         account=account,
@@ -2911,58 +3064,6 @@ def test_get_clone__shared__emit_fieldset_cloned_only(mocker):
         source_fieldset=fieldset,
     )
     fieldset_created_mock.assert_not_called()
-
-
-def test_update_rulesets__duplicate_api_name__last_wins():
-
-    """
-
-    Two rulesets with the same api_name in one request.
-    The second must update the first instead of IntegrityError.
-
-    """
-
-    # arrange
-    account = create_test_account()
-    user = create_test_owner(account=account)
-    template = create_test_template(user=user, tasks_count=1)
-    fieldset = FieldsetTemplate.objects.create(
-        template=template,
-        account=account,
-        name='Fieldset',
-    )
-    service = FieldSetTemplateService(
-        user=user,
-        is_superuser=False,
-        auth_type=AuthTokenType.USER,
-        instance=fieldset,
-    )
-    rulesets_data = [
-        {
-            'api_name': 'ruleset-dup',
-            'message': 'first',
-            'order': 0,
-            'fields': [],
-            'groups_or': [],
-        },
-        {
-            'api_name': 'ruleset-dup',
-            'message': 'second',
-            'order': 1,
-            'fields': [],
-            'groups_or': [],
-        },
-    ]
-
-    # act
-    service.update_rulesets(rulesets_data=rulesets_data)
-
-    # assert
-    assert fieldset.rulesets.count() == 1
-    ruleset = fieldset.rulesets.first()
-    assert ruleset.api_name == 'ruleset-dup'
-    assert ruleset.message == 'second'
-    assert ruleset.order == 1
 
 
 def test__update_fields__duplicate_api_name__last_wins():

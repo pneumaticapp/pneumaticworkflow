@@ -1,5 +1,7 @@
 from typing import Dict, List
 
+from src.processes.messages.fieldset import MSG_FS_0023
+
 
 class TemplateRulesetsMixin:
 
@@ -25,11 +27,24 @@ class TemplateRulesetsMixin:
         except self.ruleset_exception_class as ex:
             raise self.parent_service_exception(message=ex.message) from ex
 
+    def _validate_unique_api_names(self, rulesets_data: List[Dict]):
+        seen = set()
+        for ruleset_data in rulesets_data:
+            api_name = ruleset_data.get('api_name')
+            if api_name:
+                if api_name in seen:
+                    raise self.parent_service_exception(
+                        message=MSG_FS_0023(api_name=api_name),
+                    )
+                seen.add(api_name)
+
     def create_rulesets(self, rulesets_data: List[Dict]):
+        self._validate_unique_api_names(rulesets_data)
         for ruleset_data in rulesets_data:
             self.create_ruleset(ruleset_data)
 
     def update_rulesets(self, rulesets_data: List[Dict]):
+        self._validate_unique_api_names(rulesets_data)
         existing_rulesets = {
             ruleset.api_name: ruleset
             for ruleset in self.instance.rulesets.all()
