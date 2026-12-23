@@ -72,6 +72,7 @@ from src.openapi.examples import (
 from src.processes.filters import (
     FieldSetFilter,
 )
+from src.processes.models.templates.conditions import ConditionTemplate
 from src.processes.models.templates.fields import FieldTemplate
 from src.processes.models.templates.kickoff import Kickoff
 from src.processes.models.templates.preset import TemplatePreset
@@ -310,7 +311,13 @@ class TemplateViewSet(
                             'fieldsets',
                             'checklists',
                             'checklists__selections',
-                            'conditions',
+                            Prefetch(
+                                'conditions',
+                                queryset=(
+                                    ConditionTemplate.objects
+                                    .order_by('order', 'id')
+                                ),
+                            ),
                             'conditions__rules',
                             'conditions__rules__predicates',
                             'raw_performers',
