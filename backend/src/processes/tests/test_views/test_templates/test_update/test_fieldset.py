@@ -12,6 +12,7 @@ from src.processes.messages.fieldset import (
     MSG_FS_0013,
     MSG_FS_0015,
     MSG_FS_0016,
+    MSG_FS_0022,
 )
 from src.processes.models.templates.fields import (
     FieldTemplate,
@@ -2731,7 +2732,7 @@ def test_update__duplicate_fieldset_rule_api_name__validation_error(
     fs_rule_api_name = 'fs-ruleset'
     kickoff_ruleset_payload = {
         'api_name': fs_rule_api_name,
-        'fields': [],
+        'fields': ['field-kickoff'],
         'groups_or': [
             {
                 'api_name': 'g-or-kickoff',
@@ -2747,7 +2748,7 @@ def test_update__duplicate_fieldset_rule_api_name__validation_error(
     }
     task_ruleset_payload = {
         'api_name': fs_rule_api_name,
-        'fields': [],
+        'fields': ['field-task'],
         'groups_or': [
             {
                 'api_name': 'g-or-task',
@@ -2799,6 +2800,14 @@ def test_update__duplicate_fieldset_rule_api_name__validation_error(
                     {
                         'shared_fieldset_id': shared_fieldset.id,
                         'api_name': 'fs-kickoff',
+                        'fields': [
+                            {
+                                'name': 'Number',
+                                'type': FieldType.NUMBER,
+                                'order': 1,
+                                'api_name': 'field-kickoff',
+                            },
+                        ],
                         'rulesets': [kickoff_ruleset_payload],
                     },
                 ],
@@ -2819,6 +2828,14 @@ def test_update__duplicate_fieldset_rule_api_name__validation_error(
                         {
                             'shared_fieldset_id': shared_fieldset.id,
                             'api_name': 'fs-task',
+                            'fields': [
+                                {
+                                    'name': 'Number',
+                                    'type': FieldType.NUMBER,
+                                    'order': 1,
+                                    'api_name': 'field-task',
+                                },
+                            ],
                             'rulesets': [task_ruleset_payload],
                         },
                     ],
@@ -3970,3 +3987,177 @@ def test_update__two_puts_add_sum_ruleset_on_second__ok(
     fs_data_2 = response_2.data['tasks'][0]['fieldsets'][0]
     assert len(fs_data_2['rulesets']) == 1
     assert fs_data_2['rulesets'][0]['message'] == 'Sum must be 10'
+
+
+def test_update__sum_rule_empty_fields__validation_error(mocker, api_client):
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user, is_active=True, tasks_count=1)
+    task = template.tasks.first()
+    shared_fieldset = create_test_shared_fieldset(account=account)
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.template_updated',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.put(
+        path=f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'name': template.name,
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    'id': task.id,
+                    'api_name': task.api_name,
+                    'number': task.number,
+                    'name': task.name,
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                    'fieldsets': [
+                        {
+                            'shared_fieldset_id': shared_fieldset.id,
+                            'name': 'Sum Fieldset',
+                            'order': 0,
+                            'fields': [
+                                {
+                                    'name': 'Number 1',
+                                    'type': FieldType.NUMBER,
+                                    'order': 1,
+                                    'api_name': 'num-1',
+                                },
+                            ],
+                            'rulesets': [
+                                {
+                                    'message': 'Sum must be 10',
+                                    'order': 0,
+                                    'fields': [],
+                                    'groups_or': [
+                                        {
+                                            'groups_and': [
+                                                {
+                                                    'operator': (
+                                                        FieldSetRuleOperator
+                                                        .SUM_EQUAL
+                                                    ),
+                                                    'value': '10',
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0022
+
+
+def test_update__bound_fieldset_sum_empty_fields__validation_error(
+    mocker,
+    api_client,
+):
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user, is_active=True, tasks_count=1)
+    task = template.tasks.first()
+    fieldset = create_test_fieldset_template(
+        account=account,
+        template=template,
+        task=task,
+        rule_operator=FieldSetRuleOperator.SUM_EQUAL,
+    )
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.template_updated',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.put(
+        path=f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'name': template.name,
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    'id': task.id,
+                    'api_name': task.api_name,
+                    'number': task.number,
+                    'name': task.name,
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                    'fieldsets': [
+                        {
+                            'shared_fieldset_id': (
+                                fieldset.shared_fieldset_id
+                            ),
+                            'api_name': fieldset.api_name,
+                            'order': 0,
+                            'rulesets': [
+                                {
+                                    'message': 'Sum must be 10',
+                                    'order': 0,
+                                    'fields': [],
+                                    'groups_or': [
+                                        {
+                                            'groups_and': [
+                                                {
+                                                    'operator': (
+                                                        FieldSetRuleOperator
+                                                        .SUM_EQUAL
+                                                    ),
+                                                    'value': '10',
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0022

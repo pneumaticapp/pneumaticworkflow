@@ -42,6 +42,10 @@ from src.processes.enums import (
     TaskStatus,
 )
 from src.processes.messages import template as messages
+from src.processes.models.templates.fields import (
+    FieldTemplate,
+    FieldTemplateRuleGroupAnd,
+)
 from src.processes.models.templates.kickoff import Kickoff
 from src.processes.models.templates.owner import TemplateOwner
 from src.processes.models.templates.template import (
@@ -660,6 +664,7 @@ class TemplateSerializer(
                 'all_tasks_data': validated_data['tasks'],
             },
         )
+        self._validate_field_rulesets(template=instance)
 
         if instance.is_active:
             version_service = TemplateVersioningService(
@@ -732,6 +737,7 @@ class TemplateSerializer(
                 'all_tasks_data': validated_data['tasks'],
             },
         )
+        self._validate_field_rulesets(template=instance)
 
         if instance.is_active:
             instance.refresh_from_db()
@@ -742,6 +748,32 @@ class TemplateSerializer(
             )
             version_service.save(template=instance)
         return instance
+
+    def _validate_field_rulesets(self, template: Template):
+        groups_and = (
+            FieldTemplateRuleGroupAnd.objects
+            .filter(template=template)
+            .exclude(field__isnull=True)
+            .exclude(field='')
+            .select_related('group_or__ruleset__field')
+        )
+        if not groups_and.exists():
+            return
+        existing_api_names = set(
+            FieldTemplate.objects
+            .filter(template=template)
+            .values_list('api_name', flat=True),
+        )
+        for group_and in groups_and:
+            target_field = group_and.group_or.ruleset.field
+            if group_and.field == target_field.api_name:
+                self.raise_validation_error(
+                    message=messages.MSG_PT_0083,
+                )
+            if group_and.field not in existing_api_names:
+                self.raise_validation_error(
+                    message=messages.MSG_PT_0081(field=group_and.field),
+                )
 
     def save(self, **kwargs):
         with transaction.atomic():

@@ -16,7 +16,9 @@ from src.processes.enums import (
     LabelPosition,
 )
 
-from src.processes.messages.template import MSG_PT_0079
+from src.processes.messages.fieldset import MSG_FS_0022
+from src.processes.messages.template import MSG_PT_0079, MSG_PT_0083
+from src.processes.models.templates.fieldset import FieldsetTemplate
 from src.processes.services.fieldsets.fieldset import (
     FieldSetTemplateService,
 )
@@ -837,6 +839,146 @@ def test_create__field_rule__field_null__validation_error(
     assert response.status_code == 400
     assert response.data['message'] == MSG_PT_0079
     create_shared_fieldset_mock.assert_not_called()
+
+
+def test_create__validator_own_field__ok(api_client):
+
+    """ VALIDATOR rule may explicitly reference its own field """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Validator Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'name': 'Value must be yes',
+                        'type': FieldRuleType.VALIDATOR,
+                        'message': 'Value is invalid',
+                        'groups_or': [
+                            {
+                                'groups_and': [
+                                    {
+                                        'field': 'f-1',
+                                        'operator': FieldRuleOperator.EQUAL,
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 201
+    ruleset_data = response.data['fields'][0]['rulesets'][0]
+    assert ruleset_data['type'] == FieldRuleType.VALIDATOR
+    group_and_data = ruleset_data['groups_or'][0]['groups_and'][0]
+    assert group_and_data['field'] == 'f-1'
+
+
+def test_create__show_self_reference__validation_error(api_client):
+
+    """ SHOW rule that reads its own field returns 400, nothing is saved """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Self Reference Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'name': 'Show when self = yes',
+                        'type': FieldRuleType.SHOW,
+                        'groups_or': [
+                            {
+                                'groups_and': [
+                                    {
+                                        'field': 'f-1',
+                                        'operator': FieldRuleOperator.EQUAL,
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_PT_0083
+    assert not FieldsetTemplate.objects.filter(account=account).exists()
+
+
+def test_create__sum_rule_empty_fields__validation_error(api_client):
+
+    """ Sum rule without fields returns 400, nothing is saved """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Empty Sum Fieldset',
+        'fields': [
+            {
+                'name': 'Number 1',
+                'type': FieldType.NUMBER,
+                'order': 1,
+                'api_name': 'f-1',
+            },
+        ],
+        'rulesets': [
+            {
+                'message': 'Sum must be 10',
+                'fields': [],
+                'groups_or': [
+                    {
+                        'groups_and': [
+                            {
+                                'operator': FieldSetRuleOperator.SUM_EQUAL,
+                                'value': '10',
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0022
+    assert not FieldsetTemplate.objects.filter(account=account).exists()
 
 
 def test_create__field_rule_missing_groups_or__validation_error(

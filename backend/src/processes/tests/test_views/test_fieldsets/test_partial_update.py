@@ -16,7 +16,8 @@ from src.processes.enums import (
     FieldSetRuleOperator,
 )
 from src.processes.models.templates.fields import FieldTemplate
-from src.processes.messages.template import MSG_PT_0079
+from src.processes.messages.fieldset import MSG_FS_0022
+from src.processes.messages.template import MSG_PT_0079, MSG_PT_0083
 from src.processes.services.fieldsets.fieldset import (
     FieldSetTemplateService,
 )
@@ -1621,3 +1622,98 @@ def test_partial_update__field_rule_show_file_field__ok(api_client, mocker):
     assert group_and_payload['field'] == source_api_name
     assert group_and_payload['operator'] == FieldRuleOperator.EXIST
     assert group_and_payload['value'] is None
+
+
+def test_partial_update__show_self_reference__validation_error(api_client):
+
+    """ SHOW rule referencing its own field returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    fieldset = create_test_shared_fieldset(account=account)
+    data = {
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'name': 'Show when self = yes',
+                        'type': FieldRuleType.SHOW,
+                        'groups_or': [
+                            {
+                                'groups_and': [
+                                    {
+                                        'field': 'f-1',
+                                        'operator': FieldRuleOperator.EQUAL,
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.patch(
+        f'/fieldsets/{fieldset.id}',
+        data=data,
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_PT_0083
+
+
+def test_partial_update__sum_rule_empty_fields__validation_error(api_client):
+
+    """ Sum rule without fields returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    fieldset = create_test_shared_fieldset(account=account)
+    data = {
+        'fields': [
+            {
+                'name': 'Number 1',
+                'type': FieldType.NUMBER,
+                'order': 1,
+                'api_name': 'f-1',
+            },
+        ],
+        'rulesets': [
+            {
+                'message': 'Sum must be 10',
+                'fields': [],
+                'groups_or': [
+                    {
+                        'groups_and': [
+                            {
+                                'operator': FieldSetRuleOperator.SUM_EQUAL,
+                                'value': '10',
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.patch(
+        f'/fieldsets/{fieldset.id}',
+        data=data,
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0022
