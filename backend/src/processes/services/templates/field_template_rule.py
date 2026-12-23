@@ -3,7 +3,10 @@ from typing import Dict, Optional
 from django.db import transaction
 
 from src.generics.base.service import BaseModelService
-from src.processes.enums import FieldRuleOperator
+from src.processes.enums import (
+    FieldRuleOperator,
+    FieldRuleType,
+)
 from src.processes.messages.template import (
     MSG_PT_0078,
     MSG_PT_0081,
@@ -80,7 +83,10 @@ class FieldTemplateRuleSetService(RuleGroupsSyncMixin, BaseModelService):
         group_and: FieldTemplateRuleGroupAnd,
     ):
         if group_and.field:
-            if group_and.field == self.instance.field.api_name:
+            if (
+                self.instance.type == FieldRuleType.SHOW
+                and group_and.field == self.instance.field.api_name
+            ):
                 raise FieldTemplateRuleSetServiceException(
                     message=MSG_PT_0083,
                 )

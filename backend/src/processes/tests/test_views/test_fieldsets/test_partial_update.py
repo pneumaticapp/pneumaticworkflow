@@ -17,7 +17,11 @@ from src.processes.enums import (
 )
 from src.processes.models.templates.fields import FieldTemplate
 from src.processes.messages.fieldset import MSG_FS_0022
-from src.processes.messages.template import MSG_PT_0079, MSG_PT_0083
+from src.processes.messages.template import (
+    MSG_PT_0079,
+    MSG_PT_0081,
+    MSG_PT_0083,
+)
 from src.processes.services.fieldsets.fieldset import (
     FieldSetTemplateService,
 )
@@ -1670,6 +1674,54 @@ def test_partial_update__show_self_reference__validation_error(api_client):
     # assert
     assert response.status_code == 400
     assert response.data['message'] == MSG_PT_0083
+
+
+def test_partial_update__show_nonexistent_field__validation_error(api_client):
+
+    """ SHOW rule referencing a nonexistent field returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    fieldset = create_test_shared_fieldset(account=account)
+    data = {
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'name': 'Show when ghost = yes',
+                        'type': FieldRuleType.SHOW,
+                        'groups_or': [
+                            {
+                                'groups_and': [
+                                    {
+                                        'field': 'nonexistent-field',
+                                        'operator': FieldRuleOperator.EQUAL,
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.patch(
+        f'/fieldsets/{fieldset.id}',
+        data=data,
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_PT_0081(field='nonexistent-field')
 
 
 def test_partial_update__sum_rule_empty_fields__validation_error(api_client):

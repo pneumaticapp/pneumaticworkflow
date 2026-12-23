@@ -344,6 +344,14 @@ def test_create_rules__with_data__ok():
         account=account,
         name='Fieldset',
     )
+    field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        fieldset=fieldset,
+        name='Amount',
+        type=FieldType.NUMBER,
+        order=1,
+    )
     service = FieldSetTemplateService(
         user=user,
         is_superuser=False,
@@ -352,6 +360,7 @@ def test_create_rules__with_data__ok():
     )
     rulesets_data = [
         {
+            'fields': [field.api_name],
             'groups_or': [
                 {
                     'groups_and': [
@@ -1101,11 +1110,20 @@ def test_update_rules__orphan_rules__deleted():
         account=account,
         name='Fieldset',
     )
+    field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        fieldset=fieldset,
+        name='Amount',
+        type=FieldType.NUMBER,
+        order=1,
+    )
     ruleset_1 = FieldSetTemplateRuleSet.objects.create(
         account=account,
         fieldset=fieldset,
         api_name='ruleset-1',
     )
+    ruleset_1.fields.add(field)
     group_or_1 = FieldSetTemplateRuleGroupOr.objects.create(
         ruleset=ruleset_1,
         account=account,
