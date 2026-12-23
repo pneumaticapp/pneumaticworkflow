@@ -6,7 +6,6 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from pytest_mock import MockerFixture
 
-from processes.queries import GetActiveDescendantQuery
 from src.accounts.enums import (
     AbsenceStatus,
     UserGroupType,
@@ -30,6 +29,7 @@ from src.processes.models.workflows.event import WorkflowEvent
 from src.processes.models.workflows.task import Delay, TaskPerformer
 from src.processes.models.workflows.workflow import Workflow
 from src.processes.models.workflows.fields import TaskField
+from src.processes.queries import GetActiveDescendantQuery
 from src.processes.services import exceptions
 from src.processes.services.tasks.field import TaskFieldService
 from src.processes.services.tasks.task import TaskService
@@ -10814,6 +10814,163 @@ def test__get_available_revert_tasks__all_with_active_descendant__blocked(
         task_1,
         revert_from_tasks_ids=revert_from_tasks_ids,
     )
+
+
+def test__get_available_revert_tasks__no_active_descendants__all_available(
+    mocker,
+):
+
+    """ No previous task has active descendants: all are available,
+        not blocked """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    get_revert_tasks_mock = mocker.patch(
+        'src.processes.services.workflow_action.Task.get_revert_tasks',
+        return_value=[task_1, task_2],
+    )
+    active_descendant_exist_mock = mocker.patch(
+        'src.processes.services.workflow_action.WorkflowActionService'
+        '._active_descendant_exist',
+        return_value=False,
+    )
+    service = WorkflowActionService(user=owner, workflow=workflow)
+    revert_from_tasks_ids = [task_3.id]
+
+    # act
+    available_tasks, is_blocked = service._get_available_revert_tasks(
+        task=task_3,
+        revert_from_tasks_ids=revert_from_tasks_ids,
+    )
+
+    # assert
+    assert available_tasks == [task_1, task_2]
+    assert is_blocked is False
+    get_revert_tasks_mock.assert_called_once_with()
+    assert active_descendant_exist_mock.call_count == 2
+    active_descendant_exist_mock.assert_has_calls([
+        mocker.call(task_1, revert_from_tasks_ids=revert_from_tasks_ids),
+        mocker.call(task_2, revert_from_tasks_ids=revert_from_tasks_ids),
+    ])
+
+
+def test__get_available_revert_tasks__only_revert_from_active__available():
+
+    """
+        task_1   (completed)
+          |
+        task_2   (completed)
+          |
+        task_3   (active, revert from)
+
+    The only active descendant of task_1 is the task returned from:
+    task_1 is available, not blocked
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, active_task_number=3)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    available_tasks, is_blocked = service._get_available_revert_tasks(
+        task=task_2,
+        revert_from_tasks_ids=[task_3.id],
+    )
+
+    # assert
+    assert available_tasks == [task_1]
+    assert is_blocked is False
+
+
+def test__get_available_revert_tasks__unrelated_active_branch__blocked():
+
+    """
+             task_1
+             /    \\
+        task_2    task_4   (active, the branch is not joined)
+          |
+        task_3             (active, revert from)
+
+    task_1 has the active descendant task_4 besides the task
+    returned from: no tasks, blocked
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_4.parents = [task_1.api_name]
+    task_4.status = TaskStatus.ACTIVE
+    task_4.save(update_fields=['parents', 'status'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    available_tasks, is_blocked = service._get_available_revert_tasks(
+        task=task_2,
+        revert_from_tasks_ids=[task_3.id],
+    )
+
+    # assert
+    assert available_tasks == []
+    assert is_blocked is True
+
+
+def test__get_available_revert_tasks__revert_task__use_instead_of_parents():
+
+    """
+        task_1   (completed)
+          |
+        task_2   (completed)
+          |
+        task_3   (completed, revert task: task_1)
+          |
+        task_4   (active, revert from)
+
+    The revert task is used instead of the parent task
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=4,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_3.revert_task = task_1.api_name
+    task_3.save(update_fields=['revert_task'])
+    service = WorkflowActionService(user=owner, workflow=workflow)
+
+    # act
+    available_tasks, is_blocked = service._get_available_revert_tasks(
+        task=task_3,
+        revert_from_tasks_ids=[task_4.id],
+    )
+
+    # assert
+    assert available_tasks == [task_1]
+    assert is_blocked is False
 
 
 def test__revert_is_possible__prev_tasks_blocked__add_to_blocked_tasks(
