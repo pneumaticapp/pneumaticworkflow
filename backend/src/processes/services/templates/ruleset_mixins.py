@@ -26,8 +26,14 @@ class TemplateRulesetsMixin:
             raise self.parent_service_exception(message=ex.message) from ex
 
     def create_rulesets(self, rulesets_data: List[Dict]):
+        seen: Dict[str, object] = {}
         for ruleset_data in rulesets_data:
-            self.create_ruleset(ruleset_data)
+            api_name = ruleset_data.get('api_name')
+            if api_name and api_name in seen:
+                seen[api_name].delete()
+            ruleset = self.create_ruleset(ruleset_data)
+            if ruleset.api_name:
+                seen[ruleset.api_name] = ruleset
 
     def update_rulesets(self, rulesets_data: List[Dict]):
         existing_rulesets = {
