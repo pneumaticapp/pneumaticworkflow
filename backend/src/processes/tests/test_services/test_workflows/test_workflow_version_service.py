@@ -5,6 +5,8 @@ from django.contrib.auth import get_user_model
 from src.authentication.enums import AuthTokenType
 from src.processes.enums import (
     ConditionAction,
+    FieldRuleOperator,
+    FieldRuleType,
     FieldType,
     OwnerRole,
     OwnerType,
@@ -17,6 +19,9 @@ from src.processes.models.templates.conditions import (
 )
 from src.processes.models.templates.fields import (
     FieldTemplate,
+    FieldTemplateRuleGroupAnd,
+    FieldTemplateRuleGroupOr,
+    FieldTemplateRuleSet,
     FieldTemplateSelection,
 )
 from src.processes.models.templates.owner import TemplateOwner
@@ -53,6 +58,7 @@ from src.processes.tests.fixtures import (
     create_invited_user,
     create_test_account,
     create_test_admin,
+    create_test_field_show_ruleset,
     create_test_owner,
     create_test_template,
     create_test_workflow,
@@ -147,6 +153,10 @@ class TestWorkflowUpdateVersionService:
             'src.processes.services.workflow_action.WorkflowActionService'
             '.update_tasks_status',
         )
+        apply_field_rulesets_mock = mocker.patch(
+            'src.processes.services.workflows.workflow.'
+            'WorkflowService.apply_field_rulesets',
+        )
         is_superuser = False
         auth_type = AuthTokenType.USER
         version_service = WorkflowUpdateVersionService(
@@ -200,6 +210,7 @@ class TestWorkflowUpdateVersionService:
             sync=False,
         )
         update_tasks_status_mock.assert_called_once_with()
+        assert apply_field_rulesets_mock.call_count == 1
         assert len(
             WorkflowPermissionService(workflow).get_users_with_change(),
         ) == 1
@@ -545,6 +556,7 @@ class TestWorkflowUpdateVersionService:
         assert kickoff_fields.filter(
             type=FieldType.TEXT,
         ).first().is_required is False
+        # Template has is_hidden=True → version update syncs it
         assert kickoff_fields.filter(
             type=FieldType.TEXT,
         ).first().is_hidden is True
@@ -1373,3 +1385,791 @@ class TestWorkflowUpdateVersionService:
         workflow.refresh_from_db()
         assert workflow.name == old_wf_name
         assert workflow.name_template == old_wf_name
+
+    def test_update_from_version__show_removed__unhides(
+        self,
+    ):
+
+        """
+
+        Full bug-7B reproduction: field hidden by a Show
+        ruleset becomes visible after the ruleset is removed
+        from the template and the version is applied.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+        task_tpl = template.tasks.get(number=1)
+
+        # Add source + target fields to the template
+        source_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Source',
+            task=task_tpl,
+            template=template,
+            account=account,
+        )
+        target_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Target',
+            task=task_tpl,
+            template=template,
+            account=account,
+            is_hidden=True,
+        )
+
+        # Add Show ruleset to the template field
+        rs_tpl = FieldTemplateRuleSet.objects.create(
+            account=account,
+            template=template,
+            field=target_ft,
+            name='Show when yes',
+            type=FieldRuleType.SHOW,
+            order=1,
+            api_name='rs-show-tpl',
+        )
+        gor_tpl = FieldTemplateRuleGroupOr.objects.create(
+            account=account,
+            template=template,
+            ruleset=rs_tpl,
+            api_name='gor-tpl',
+        )
+        FieldTemplateRuleGroupAnd.objects.create(
+            account=account,
+            template=template,
+            group_or=gor_tpl,
+            field=source_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='yes',
+            api_name='gand-tpl',
+        )
+
+        # Version 1: template has the Show ruleset
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Verify: field is hidden (source empty → not 'yes')
+        task = workflow.tasks.get(number=1)
+        target = task.output.get(
+            api_name=target_ft.api_name,
+        )
+        assert target.is_hidden is True
+
+        # Remove the Show ruleset from the template
+        rs_tpl.delete()
+        target_ft.is_hidden = False
+        target_ft.save(update_fields=['is_hidden'])
+
+        # Version 2: template without the Show ruleset
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert
+        target.refresh_from_db()
+        assert target.is_hidden is False
+
+    def test_update_from_version__validator_on_existing_data__ok(
+        self,
+    ):
+
+        """
+
+        BUG-VU regression: version update with a new validator
+        must not raise when existing kickoff data does not
+        satisfy the validator. Only Show rulesets are evaluated
+        during version update.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+
+        # Add a kickoff field to the template
+        amount_ft = FieldTemplate.objects.create(
+            type=FieldType.NUMBER,
+            name='Amount',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+
+        # Version 1: no validator
+        template.refresh_from_db()
+        TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        # Set kickoff value that would fail future validator
+        kickoff = workflow.kickoff_instance
+        kickoff_field = TaskField.objects.create(
+            type=FieldType.NUMBER,
+            name='Amount',
+            api_name=amount_ft.api_name,
+            kickoff=kickoff,
+            workflow=workflow,
+            account=account,
+            value='5',
+        )
+
+        # Add a validator ruleset to the template field
+        rs_tpl = FieldTemplateRuleSet.objects.create(
+            account=account,
+            template=template,
+            field=amount_ft,
+            name='Must be > 10',
+            type=FieldRuleType.VALIDATOR,
+            order=1,
+            api_name='rs-val-tpl',
+        )
+        gor_tpl = FieldTemplateRuleGroupOr.objects.create(
+            account=account,
+            template=template,
+            ruleset=rs_tpl,
+            api_name='gor-val-tpl',
+        )
+        FieldTemplateRuleGroupAnd.objects.create(
+            account=account,
+            template=template,
+            group_or=gor_tpl,
+            field=amount_ft.api_name,
+            operator=FieldRuleOperator.GREATER_THAN,
+            value='10',
+            api_name='gand-val-tpl',
+        )
+
+        # Version 2: with validator
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act — must not raise
+        svc.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — workflow updated, value preserved
+        kickoff_field.refresh_from_db()
+        assert kickoff_field.value == '5'
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
+
+    def test_update_from_version__deleted_field_show_ruleset__ok(
+        self,
+    ):
+
+        """
+
+        BUG-V1 regression: when a template field with a Show
+        ruleset is removed, version update must exclude the
+        soft-deleted runtime field's rulesets from evaluation.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        task_tpl = template.tasks.get(number=1)
+
+        source_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Source',
+            task=task_tpl,
+            template=template,
+            account=account,
+        )
+        target_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Target',
+            task=task_tpl,
+            template=template,
+            account=account,
+            is_hidden=True,
+        )
+
+        # Show ruleset on target, depends on source
+        rs_tpl = FieldTemplateRuleSet.objects.create(
+            account=account,
+            template=template,
+            field=target_ft,
+            name='Show when yes',
+            type=FieldRuleType.SHOW,
+            order=1,
+            api_name='rs-show-tpl',
+        )
+        gor_tpl = FieldTemplateRuleGroupOr.objects.create(
+            account=account,
+            template=template,
+            ruleset=rs_tpl,
+            api_name='gor-tpl',
+        )
+        FieldTemplateRuleGroupAnd.objects.create(
+            account=account,
+            template=template,
+            group_or=gor_tpl,
+            field=source_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='yes',
+            api_name='gand-tpl',
+        )
+
+        # Version 1 — both fields + ruleset
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        task = workflow.tasks.get(number=1)
+        assert task.output.filter(
+            api_name=target_ft.api_name,
+        ).exists()
+
+        # Remove target field (and its ruleset) from template
+        rs_tpl.delete()
+        target_ft.delete()
+
+        # Version 2 — only source field, no ruleset
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act — must not raise
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert
+        task.refresh_from_db()
+        assert not task.output.filter(
+            api_name=target_ft.api_name,
+            is_deleted=False,
+        ).exists()
+        assert task.output.filter(
+            api_name=source_ft.api_name,
+            is_deleted=False,
+        ).exists()
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
+
+    def test_update_from_version__new_required_show_field__ok(
+        self,
+    ):
+
+        """
+
+        BUG-11 regression: when a template adds a new required
+        field with a Show ruleset and the Show condition is
+        already satisfied by existing kickoff data, version
+        update must not raise FieldRuleCheckServiceException.
+        Only visibility is recalculated during version update,
+        required+empty validation is skipped.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+
+        # Kickoff checkbox — the Show condition source
+        flag_ft = FieldTemplate.objects.create(
+            type=FieldType.CHECKBOX,
+            name='Flag',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+        FieldTemplateSelection.objects.create(
+            value='Yes',
+            field_template=flag_ft,
+            template=template,
+        )
+
+        # Version 1: template with flag only
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        # Apply v1 to create kickoff fields
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Simulate: user checked "Yes" in kickoff
+        kickoff = workflow.kickoff_instance
+        flag_field = kickoff.output.get(
+            api_name=flag_ft.api_name,
+        )
+        flag_field.value = 'Yes'
+        flag_field.save(update_fields=['value'])
+
+        # Add a new required field with Show (show when Flag=Yes)
+        new_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Details',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+            is_required=True,
+            is_hidden=True,
+        )
+        create_test_field_show_ruleset(
+            account=account,
+            template=template,
+            field=new_ft,
+            source_field_api_name=flag_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='Yes',
+        )
+
+        # Version 2: with the new required Show field
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act — must not raise
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — field created, visible (condition met), empty
+        new_field = kickoff.output.get(
+            api_name=new_ft.api_name,
+        )
+        assert new_field.is_required is True
+        assert new_field.is_hidden is False
+        assert new_field.value == ''
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
+
+    def test_update_from_version__new_optional_show_field__hidden(
+        self,
+    ):
+
+        """
+
+        Version update adds a new optional field with a Show
+        ruleset. The Show condition is NOT met (source field
+        empty) → the new field must be hidden.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+
+        flag_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Flag',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+
+        # Version 1: flag field only
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Flag field left empty — Show condition won't be met
+
+        # Add new optional field with Show (show when Flag=yes)
+        new_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Details',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+            is_required=False,
+            is_hidden=True,
+        )
+        create_test_field_show_ruleset(
+            account=account,
+            template=template,
+            field=new_ft,
+            source_field_api_name=flag_ft.api_name,
+        )
+
+        # Version 2: with the new Show field
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — field hidden (condition not met)
+        kickoff = workflow.kickoff_instance
+        new_field = kickoff.output.get(
+            api_name=new_ft.api_name,
+        )
+        assert new_field.is_hidden is True
+        assert new_field.is_required is False
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
+
+    def test_update_from_version__new_required_show_field_unmet__hidden(
+        self,
+    ):
+
+        """
+
+        Version update adds a new required field with a Show
+        ruleset. The Show condition is NOT met → the field
+        stays hidden and version update succeeds (hidden
+        required fields are not validated).
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+
+        flag_ft = FieldTemplate.objects.create(
+            type=FieldType.CHECKBOX,
+            name='Flag',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+        FieldTemplateSelection.objects.create(
+            value='Yes',
+            field_template=flag_ft,
+            template=template,
+        )
+
+        # Version 1: flag field only
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Flag left unchecked — Show condition won't be met
+
+        # Add new required field with Show (show when Flag=Yes)
+        new_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Details',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+            is_required=True,
+            is_hidden=True,
+        )
+        create_test_field_show_ruleset(
+            account=account,
+            template=template,
+            field=new_ft,
+            source_field_api_name=flag_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='Yes',
+        )
+
+        # Version 2: with the new required Show field
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act — must not raise
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — field hidden (condition not met), required
+        kickoff = workflow.kickoff_instance
+        new_field = kickoff.output.get(
+            api_name=new_ft.api_name,
+        )
+        assert new_field.is_hidden is True
+        assert new_field.is_required is True
+        assert new_field.value == ''
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version
+
+    def test_update_from_version__task_show_refs_kickoff__ok(
+        self,
+    ):
+
+        """
+
+        Version update adds a task field with a Show ruleset
+        that references a kickoff field. The kickoff field
+        has a value that satisfies the condition → the task
+        field becomes visible.
+
+        """
+
+        # arrange
+        account = create_test_account()
+        user = create_test_owner(account=account)
+        template = create_test_template(
+            user=user,
+            is_active=True,
+            tasks_count=1,
+        )
+        kickoff_tpl = template.kickoff_instance
+        task_tpl = template.tasks.get(number=1)
+
+        # Kickoff string field — the Show condition source
+        source_ft = FieldTemplate.objects.create(
+            type=FieldType.STRING,
+            name='Priority',
+            kickoff=kickoff_tpl,
+            template=template,
+            account=account,
+        )
+
+        # Version 1: only kickoff field
+        template.refresh_from_db()
+        v1 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        workflow = create_test_workflow(
+            user=user,
+            template=template,
+        )
+
+        svc_v1 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+        svc_v1.update_from_version(
+            data=v1.data,
+            version=v1.version,
+        )
+
+        # Set kickoff value that will satisfy Show condition
+        kickoff = workflow.kickoff_instance
+        source_field = kickoff.output.get(
+            api_name=source_ft.api_name,
+        )
+        source_field.value = 'high'
+        source_field.save(update_fields=['value'])
+
+        # Add task field with Show referencing kickoff field
+        target_ft = FieldTemplate.objects.create(
+            type=FieldType.TEXT,
+            name='Justification',
+            task=task_tpl,
+            template=template,
+            account=account,
+            is_hidden=True,
+        )
+        create_test_field_show_ruleset(
+            account=account,
+            template=template,
+            field=target_ft,
+            source_field_api_name=source_ft.api_name,
+            operator=FieldRuleOperator.EQUAL,
+            value='high',
+        )
+
+        # Version 2: with task Show field
+        template.refresh_from_db()
+        v2 = TemplateVersioningService(
+            TemplateSchemaV1,
+        ).save(template)
+
+        svc_v2 = WorkflowUpdateVersionService(
+            instance=workflow,
+            user=user,
+            is_superuser=False,
+            auth_type=AuthTokenType.USER,
+        )
+
+        # act
+        svc_v2.update_from_version(
+            data=v2.data,
+            version=v2.version,
+        )
+
+        # assert — task field visible (kickoff value = 'high')
+        task = workflow.tasks.get(number=1)
+        target_field = task.output.get(
+            api_name=target_ft.api_name,
+        )
+        assert target_field.is_hidden is False
+        workflow.refresh_from_db()
+        assert workflow.version == v2.version

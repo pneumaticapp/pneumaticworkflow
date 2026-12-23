@@ -16,11 +16,12 @@ from src.processes.models.templates.checklist import (
 from src.processes.models.templates.fields import FieldTemplate
 from src.processes.models.templates.raw_due_date import RawDueDateTemplate
 from src.processes.models.workflows.fields import TaskField
+from src.processes.models.workflows.fieldset import FieldSet
 from src.processes.models.workflows.raw_due_date import RawDueDate
 from src.processes.models.workflows.task import Delay
 from src.authentication.enums import AuthTokenType
 from src.processes.services.tasks.checklist import ChecklistService
-from src.processes.services.tasks.field import TaskFieldService
+from src.processes.services.tasks.fields.field import TaskFieldService
 from src.processes.services.tasks.task import TaskService
 from src.processes.services.workflows.fieldsets.fieldset import FieldSetService
 from src.processes.tests.fixtures import (
@@ -276,6 +277,101 @@ def test_get_task_due_date__rule_after_field__kickoff_field__ok():
     due_date = service.get_task_due_date()
 
     # assert
+    assert due_date == datetime.fromtimestamp(
+        tsp_end_date,
+        tz=tz.utc,
+    ) + duration
+
+
+def test_get_task_due_date__after_field__kickoff_fieldset__ok():
+
+    # arrange
+    user = create_test_user()
+    workflow = create_test_workflow(user, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+    duration = timedelta(days=3)
+    end_date = timezone.now() + timedelta(days=1)
+    tsp_end_date = end_date.timestamp()
+    fieldset = FieldSet.objects.create(
+        account=user.account,
+        workflow=workflow,
+        kickoff=workflow.kickoff_instance,
+        name='Kickoff fieldset',
+    )
+    field = TaskField.objects.create(
+        fieldset=fieldset,
+        name='date',
+        api_name='date-field',
+        type=FieldType.DATE,
+        value=tsp_end_date,
+        workflow=workflow,
+        account=user.account,
+    )
+    RawDueDate.objects.create(
+        task=task,
+        duration=duration,
+        rule=DueDateRule.AFTER_FIELD,
+        source_id=field.api_name,
+    )
+    service = TaskService(
+        user=user,
+        instance=task,
+    )
+
+    # act
+    due_date = service.get_task_due_date()
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
+    assert due_date == datetime.fromtimestamp(
+        tsp_end_date,
+        tz=tz.utc,
+    ) + duration
+
+
+def test_get_task_due_date__after_field__task_fieldset__ok():
+
+    # arrange
+    user = create_test_user()
+    workflow = create_test_workflow(user, tasks_count=2)
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    duration = timedelta(days=3)
+    end_date = timezone.now() + timedelta(days=1)
+    tsp_end_date = end_date.timestamp()
+    fieldset = FieldSet.objects.create(
+        account=user.account,
+        workflow=workflow,
+        task=task_1,
+        name='Task fieldset',
+    )
+    field = TaskField.objects.create(
+        fieldset=fieldset,
+        name='date',
+        api_name='date-field',
+        type=FieldType.DATE,
+        value=tsp_end_date,
+        workflow=workflow,
+        account=user.account,
+    )
+    RawDueDate.objects.create(
+        task=task_2,
+        duration=duration,
+        rule=DueDateRule.AFTER_FIELD,
+        source_id=field.api_name,
+    )
+    service = TaskService(
+        user=user,
+        instance=task_2,
+    )
+
+    # act
+    due_date = service.get_task_due_date()
+
+    # assert
+    assert field.task_id is None
+    assert field.kickoff_id is None
     assert due_date == datetime.fromtimestamp(
         tsp_end_date,
         tz=tz.utc,
@@ -1560,7 +1656,7 @@ def test_create_fields_from_template__outside_fs__ok(mocker):
         return_value=None,
     )
     task_field_service_create_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService.create',
+        'src.processes.services.tasks.fields.field.TaskFieldService.create',
     )
     service = TaskService(user=user, instance=task)
 
@@ -2135,7 +2231,7 @@ def test_create_fields_from_template__deleted_fieldsets__skip(mocker):
         return_value=None,
     )
     task_field_service_create_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService.create',
+        'src.processes.services.tasks.fields.field.TaskFieldService.create',
     )
     service = TaskService(user=user, instance=task)
 

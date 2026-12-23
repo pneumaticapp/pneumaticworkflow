@@ -18,21 +18,28 @@ from src.processes.entities import ReturnResult
 from src.processes.enums import (
     ConditionAction,
     DirectlyStatus,
+    FieldRuleOperator,
+    FieldRuleType,
+    FieldType,
     PerformerType,
     TaskStatus,
+    TemplateType,
     WorkflowEventType,
     WorkflowStatus,
-    TemplateType,
-    FieldType,
 )
 from src.processes.models.workflows.conditions import Condition
 from src.processes.models.workflows.event import WorkflowEvent
 from src.processes.models.workflows.task import Delay, TaskPerformer
 from src.processes.models.workflows.workflow import Workflow
-from src.processes.models.workflows.fields import TaskField
 from src.processes.queries import GetActiveDescendantQuery
+from src.processes.models.workflows.fields import (
+    FieldRuleGroupAnd,
+    FieldRuleGroupOr,
+    FieldRuleSet,
+    TaskField,
+)
 from src.processes.services import exceptions
-from src.processes.services.tasks.field import TaskFieldService
+from src.processes.services.tasks.fields.field import TaskFieldService
 from src.processes.services.tasks.task import TaskService
 from src.processes.services.workflow_action import WorkflowActionService
 from src.processes.tests.fixtures import (
@@ -8199,7 +8206,7 @@ def test_complete_task_for_user__one_user_performer__ok(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     send_task_completed_websocket_mock = mocker.patch(
@@ -8301,7 +8308,7 @@ def test_complete_task_for_user__with_fields_values__ok(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     send_task_completed_websocket_mock = mocker.patch(
@@ -8393,7 +8400,7 @@ def test_complete_task_for_user__workflow_delayed__raise_exception(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     complete_task_mock = mocker.patch(
@@ -8469,7 +8476,7 @@ def test_complete_task_for_user__workflow_completed__raise_exception(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     complete_task_mock = mocker.patch(
@@ -8557,7 +8564,7 @@ def test_complete_task_for_user__task_inactive__raise_exception(
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     complete_task_mock = mocker.patch(
@@ -8639,7 +8646,7 @@ def test_complete_task_for_user__user_not_performer__raise(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     complete_task_mock = mocker.patch(
@@ -8728,7 +8735,7 @@ def test_complete_task_for_user__checklist_incomplete__raise_exception(
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     complete_task_mock = mocker.patch(
@@ -8814,7 +8821,7 @@ def test_complete_task_for_user__sub_wf_running__raise_exception(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     complete_task_mock = mocker.patch(
@@ -8894,7 +8901,7 @@ def test_complete_task_for_user__account_owner_no_performer__force_complete(
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     complete_task_mock = mocker.patch(
@@ -8988,7 +8995,7 @@ def test_complete_task_for_user__user_performer_last_completion__ok(
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     task_can_be_completed_mock = mocker.patch(
@@ -9083,7 +9090,7 @@ def test_complete_task_for_user__user_performer_first_completion__ok(
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     task_can_be_completed_mock = mocker.patch(
@@ -9194,7 +9201,7 @@ def test_complete_task_for_user__guest_performer_first_completion__ok(
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     task_can_be_completed_mock = mocker.patch(
@@ -9307,7 +9314,7 @@ def test_complete_task_for_user__group_performer_one_user__ok(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     send_task_completed_websocket_mock = mocker.patch(
@@ -9405,7 +9412,7 @@ def test_complete_task_for_user__group_user__checklist_incomplete__raise(
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     complete_task_mock = mocker.patch(
@@ -9518,7 +9525,7 @@ def test_complete_task_for_user__group_with_output__ok(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     send_task_completed_websocket_mock = mocker.patch(
@@ -9622,7 +9629,7 @@ def test_complete_task_for_user__group_can_complete__ok(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     send_task_completed_websocket_mock = mocker.patch(
@@ -9730,7 +9737,7 @@ def test_complete_task_for_user__rcba_and_guest_first_completion__ok(
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     can_be_completed_mock = mocker.patch(
@@ -9839,7 +9846,7 @@ def test_complete_task_for_user__account_owner_not_performer__ok(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     send_task_completed_websocket_mock = mocker.patch(
@@ -9937,7 +9944,7 @@ def test_complete_task_for_user__user_and_group_performer__ok(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     send_task_completed_websocket_mock = mocker.patch(
@@ -10044,7 +10051,7 @@ def test_complete_task_for_user__rcba_user_and_group_performer__ok(mocker):
         return_value=None,
     )
     partial_update_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     can_be_completed_mock = mocker.patch(
@@ -10174,7 +10181,7 @@ def test_complete_task_for_user__rcba_user_and_group_already_completed__raise(
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     can_be_completed_mock = mocker.patch(
@@ -10265,7 +10272,7 @@ def test_complete_task_for_user__account_owner_in_group__ok(mocker):
         return_value=None,
     )
     partial_update_field_mock = mocker.patch(
-        'src.processes.services.tasks.field.TaskFieldService'
+        'src.processes.services.tasks.fields.field.TaskFieldService'
         '.partial_update',
     )
     send_task_completed_websocket_mock = mocker.patch(
@@ -10331,6 +10338,208 @@ def test_complete_task_for_user__account_owner_in_group__ok(mocker):
         auth_type=auth_type,
         task=task,
     )
+
+
+def test_complete_task_for_user__user_field_with_user_id__ok(mocker):
+
+    """Required User-type field with empty value but filled user_id
+    must NOT raise FieldRuleCheckServiceException on task completion.
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+    task.taskperformer_set.all().delete()
+    TaskPerformer.objects.create(
+        task_id=task.id,
+        user_id=owner.id,
+    )
+    TaskField.objects.create(
+        task=task,
+        workflow=workflow,
+        account=account,
+        name='Assignee',
+        type=FieldType.USER,
+        api_name='assignee-1',
+        is_required=True,
+        value='',
+        user_id=owner.id,
+        order=0,
+    )
+    is_superuser = False
+    auth_type = AuthTokenType.USER
+
+    mocker.patch(
+        'src.processes.services.workflow_action.Task.can_be_completed',
+        return_value=True,
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowActionService.complete_task',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AnalyticService.task_completed',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowEventService.task_complete_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AuditEventService.task_complete',
+    )
+    service = WorkflowActionService(
+        user=owner,
+        workflow=workflow,
+        auth_type=auth_type,
+        is_superuser=is_superuser,
+    )
+
+    # act — must not raise
+    result = service.complete_task_for_user(task=task)
+
+    # assert
+    assert result.id == task.id
+
+
+def test_complete_task_for_user__user_field_empty__raises(mocker):
+
+    """Required User-type field with empty value and no user_id
+    must raise FieldRuleCheckServiceException on task completion.
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+    task.taskperformer_set.all().delete()
+    TaskPerformer.objects.create(
+        task_id=task.id,
+        user_id=owner.id,
+    )
+    TaskField.objects.create(
+        task=task,
+        workflow=workflow,
+        account=account,
+        name='Assignee',
+        type=FieldType.USER,
+        api_name='assignee-2',
+        is_required=True,
+        value='',
+        user_id=None,
+        order=0,
+    )
+    is_superuser = False
+    auth_type = AuthTokenType.USER
+
+    can_be_completed_mock = mocker.patch(
+        'src.processes.services.workflow_action.Task.can_be_completed',
+        return_value=True,
+    )
+    complete_task_mock = mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowActionService.complete_task',
+    )
+    task_completed_analytics_mock = mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AnalyticService.task_completed',
+    )
+    task_complete_event_mock = mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowEventService.task_complete_event',
+    )
+    task_complete_mock = mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AuditEventService.task_complete',
+    )
+    service = WorkflowActionService(
+        user=owner,
+        workflow=workflow,
+        auth_type=auth_type,
+        is_superuser=is_superuser,
+    )
+
+    # act
+    with pytest.raises(exceptions.FieldRuleCheckServiceException):
+        service.complete_task_for_user(task=task)
+
+    # assert
+    can_be_completed_mock.assert_not_called()
+    complete_task_mock.assert_not_called()
+    task_completed_analytics_mock.assert_not_called()
+    task_complete_event_mock.assert_not_called()
+    task_complete_mock.assert_not_called()
+
+
+def test_complete_task_for_user__user_field_with_group_id__ok(
+    mocker,
+):
+
+    """Required User-type field with empty value but filled group_id
+    must NOT raise FieldRuleCheckServiceException on task completion.
+    """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(user=owner, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+    task.taskperformer_set.all().delete()
+    TaskPerformer.objects.create(
+        task_id=task.id,
+        user_id=owner.id,
+    )
+    TaskField.objects.create(
+        task=task,
+        workflow=workflow,
+        account=account,
+        name='Team',
+        type=FieldType.USER,
+        api_name='team-1',
+        is_required=True,
+        value='',
+        group_id=999,
+        order=0,
+    )
+    is_superuser = False
+    auth_type = AuthTokenType.USER
+
+    mocker.patch(
+        'src.processes.services.workflow_action.Task.can_be_completed',
+        return_value=True,
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowActionService.complete_task',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AnalyticService.task_completed',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.WorkflowEventService.task_complete_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action'
+        '.AuditEventService.task_complete',
+    )
+    service = WorkflowActionService(
+        user=owner,
+        workflow=workflow,
+        auth_type=auth_type,
+        is_superuser=is_superuser,
+    )
+
+    # act — must not raise
+    result = service.complete_task_for_user(task=task)
+
+    # assert
+    assert result.id == task.id
 
 
 def test_start_task__default_params__continue_workflow(mocker):
@@ -12380,7 +12589,7 @@ def test__raise_if_return_failed__nothing_started_before__raise_0097():
         service._raise_if_return_failed([task_1, task_2])
 
     # assert
-    assert ex.value.message == messages.MSG_PW_0097(task_1.name)
+    assert ex.value.message == messages.MSG_PW_0098(task_1.name)
 
 
 @pytest.mark.parametrize(
@@ -12417,7 +12626,7 @@ def test__raise_if_return_failed__parent_not_restarted__raise_0097(
         service._raise_if_return_failed([task_1, task_3])
 
     # assert
-    assert ex.value.message == messages.MSG_PW_0097(task_3.name)
+    assert ex.value.message == messages.MSG_PW_0098(task_3.name)
 
 
 def test__raise_if_return_failed__all_root_skip_on_return__raise_0092():
@@ -12494,7 +12703,7 @@ def test__raise_if_return_failed__blocked__raise_0096():
         service._raise_if_return_failed([task_2])
 
     # assert
-    assert ex.value.message == messages.MSG_PW_0096(task_2.name)
+    assert ex.value.message == messages.MSG_PW_0097(task_2.name)
 
 
 def test__raise_if_return_failed__root_not_skip_on_return__raise_0079():
@@ -12593,7 +12802,7 @@ def test__raise_if_return_failed__second_not_started_failed__raise_0097():
         service._raise_if_return_failed(revert_to_tasks=[task_3, task_4])
 
     # assert
-    assert ex.value.message == messages.MSG_PW_0097(task_4.name)
+    assert ex.value.message == messages.MSG_PW_0098(task_4.name)
 
 
 def test__raise_if_return_failed__many_root_skip_on_return__raise_0092():
@@ -18569,3 +18778,177 @@ def test_force_resume_workflow__last_member_left__skip_and_advance(
             task=next_task,
             user=owner,
         )
+
+
+def test_complete_return_recomplete__number_zero__ok(mocker):
+
+    """ Complete → return → re-complete cycle with required Number = 0.
+        Value '0' must survive the round-trip and is_hidden must be
+        recalculated on return. """
+
+    # arrange
+    account = create_test_account()
+    owner = create_test_owner(account=account)
+    workflow = create_test_workflow(owner, tasks_count=2)
+    task_1 = workflow.tasks.get(number=1)
+
+    trigger_field = TaskField.objects.create(
+        name='Trigger',
+        api_name='trigger-rt',
+        type=FieldType.STRING,
+        value='',
+        workflow=workflow,
+        task=task_1,
+        account=account,
+    )
+    number_field = TaskField.objects.create(
+        name='Score',
+        api_name='score-rt',
+        type=FieldType.NUMBER,
+        value='',
+        is_required=True,
+        workflow=workflow,
+        task=task_1,
+        account=account,
+    )
+    hidden_field = TaskField.objects.create(
+        name='Hidden info',
+        api_name='hidden-rt',
+        type=FieldType.STRING,
+        value='',
+        is_required=True,
+        is_hidden=True,
+        workflow=workflow,
+        task=task_1,
+        account=account,
+    )
+    show_ruleset = FieldRuleSet.objects.create(
+        account=account,
+        workflow=workflow,
+        field=hidden_field,
+        name='Show when trigger=show',
+        type=FieldRuleType.SHOW,
+        order=0,
+        api_name='show-hid-rt',
+    )
+    show_or = FieldRuleGroupOr.objects.create(
+        account=account,
+        workflow=workflow,
+        ruleset=show_ruleset,
+        api_name='show-or-rt',
+    )
+    FieldRuleGroupAnd.objects.create(
+        account=account,
+        workflow=workflow,
+        group_or=show_or,
+        field=trigger_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='show',
+        api_name='show-and-rt',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.task_complete_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.task_started_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.task_revert_event',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'WorkflowEventService.workflow_revert_event',
+    )
+    mocker.patch(
+        'src.analysis.services.AnalyticService.task_completed',
+    )
+    mocker.patch(
+        'src.analysis.services.AnalyticService.workflow_returned',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'AuditEventService.task_complete',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'AuditEventService.workflow_return',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'send_new_task_notification.delay',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'send_new_task_websocket.delay',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'schedule_sync_workflow_attachment_permissions',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'reassign_restricted_permissions_for_task',
+    )
+    mocker.patch(
+        'src.processes.services.workflow_action.'
+        'GuestJWTAuthService.deactivate_task_guest_cache',
+    )
+
+    service = WorkflowActionService(
+        workflow=workflow,
+        user=owner,
+        auth_type=AuthTokenType.USER,
+        is_superuser=False,
+    )
+
+    # step 1 — complete task 1 with Number = 0
+    service.complete_task_for_user(
+        task=task_1,
+        fields_values={
+            trigger_field.api_name: 'no',
+            number_field.api_name: '0',
+        },
+    )
+    number_field.refresh_from_db()
+    assert number_field.value == '0'
+    hidden_field.refresh_from_db()
+    assert hidden_field.is_hidden is True
+
+    # step 2 — return to task 1 (from active task 2)
+    task_1.refresh_from_db()
+    workflow.refresh_from_db()
+    service = WorkflowActionService(
+        workflow=workflow,
+        user=owner,
+        auth_type=AuthTokenType.USER,
+        is_superuser=False,
+    )
+    service.return_to(revert_to_task=task_1)
+
+    # verify is_hidden recalculated on return
+    hidden_field.refresh_from_db()
+    assert hidden_field.is_hidden is True
+
+    # step 3 — re-complete task 1 with Number = 0
+    task_1.refresh_from_db()
+    workflow.refresh_from_db()
+    service = WorkflowActionService(
+        workflow=workflow,
+        user=owner,
+        auth_type=AuthTokenType.USER,
+        is_superuser=False,
+    )
+    service.complete_task_for_user(
+        task=task_1,
+        fields_values={
+            trigger_field.api_name: 'no',
+            number_field.api_name: '0',
+        },
+    )
+    number_field.refresh_from_db()
+    assert number_field.value == '0'
+    hidden_field.refresh_from_db()
+    assert hidden_field.is_hidden is True

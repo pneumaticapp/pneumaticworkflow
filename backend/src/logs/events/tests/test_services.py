@@ -16,6 +16,7 @@ from src.logs.events.enums import (
     GroupEvents,
     LoginFailedReason,
     LogoutReason,
+    SlackEvents,
     TaskEvents,
     TemplateEvents,
     TemplateSource,
@@ -552,6 +553,40 @@ def test_login_failed__email_not_a_string__string_in_the_payload(fake_stream):
     assert event.payload == {
         'email': '1',
         'reason': LoginFailedReason.BAD_CREDENTIALS,
+    }
+
+
+def test_slack_new_signup_failed__error__system_event_of_no_account(
+    fake_stream,
+):
+    """Nobody acts: the event belongs to no account and the signed up
+    account is its object."""
+
+    # arrange
+    account_id = 10808
+
+    # act
+    AuditEventService.slack_new_signup_failed(
+        account_id=account_id,
+        channel='#signups',
+        error='account_inactive',
+    )
+    event = fake_stream.last_event()
+
+    # assert
+    assert len(fake_stream.events) == 1
+    assert event.type == SlackEvents.NEW_SIGNUP
+    assert event.category == EventCategory.SLACK
+    assert event.account_id == NO_ACCOUNT
+    assert event.actor is None
+    assert event.auth_type is None
+    assert event.object == EventObject(
+        type=EventCategory.SLACK,
+        id=account_id,
+    )
+    assert event.payload == {
+        'channel': '#signups',
+        'error': 'account_inactive',
     }
 
 

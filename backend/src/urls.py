@@ -108,7 +108,10 @@ urlpatterns += [
     ),
     path(
         'api/docs/',
-        TemplateView.as_view(template_name='scalar_ui.html'),
+        TemplateView.as_view(
+            template_name='scalar_ui.html',
+            extra_context={'file_service_url': settings.FILE_SERVICE_URL},
+        ),
         name='scalar-ui',
     ),
 ]

@@ -2851,7 +2851,7 @@ def test_revert__unrelated_active_branch__validation_error(api_client):
 
     # assert
     assert response.status_code == 400
-    assert response.data['message'] == messages.MSG_PW_0096(task_2.name)
+    assert response.data['message'] == messages.MSG_PW_0097(task_2.name)
     assert response.data['code'] == ErrorCode.VALIDATION_ERROR
     workflow.refresh_from_db()
     assert workflow.status == WorkflowStatus.RUNNING
@@ -2958,7 +2958,7 @@ def test_revert__skipped_by_condition_and_parent_blocked__validation_error(
     # assert
     assert response.status_code == 400
     assert response.data['code'] == ErrorCode.VALIDATION_ERROR
-    assert response.data['message'] == messages.MSG_PW_0096(task_2.name)
+    assert response.data['message'] == messages.MSG_PW_0097(task_2.name)
     workflow.refresh_from_db()
     assert workflow.status == WorkflowStatus.RUNNING
     task_1.refresh_from_db()
@@ -3054,7 +3054,7 @@ def test_revert__skip_on_return_root_and_blocked__validation_error(
     # assert
     assert response.status_code == 400
     assert response.data['code'] == ErrorCode.VALIDATION_ERROR
-    assert response.data['message'] == messages.MSG_PW_0096(task_2.name)
+    assert response.data['message'] == messages.MSG_PW_0097(task_2.name)
     workflow.refresh_from_db()
     assert workflow.status == WorkflowStatus.RUNNING
     task_1.refresh_from_db()
@@ -3462,7 +3462,7 @@ def test_revert__other_branch_root_not_started__validation_error(
     # assert
     assert response.status_code == 400
     assert response.data['code'] == ErrorCode.VALIDATION_ERROR
-    assert response.data['message'] == messages.MSG_PW_0097(task_1.name)
+    assert response.data['message'] == messages.MSG_PW_0098(task_1.name)
     task_1.refresh_from_db()
     assert task_1.status == TaskStatus.COMPLETED
     task_2.refresh_from_db()

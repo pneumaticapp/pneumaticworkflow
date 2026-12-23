@@ -26,6 +26,7 @@ from src.logs.events.enums import (
     GroupEvents,
     LoginFailedReason,
     LogoutReason,
+    SlackEvents,
     TaskEvents,
     TemplateEvents,
     UserEvents,
@@ -212,6 +213,28 @@ class AuditEventService:
             auth_type=None,
             object_name=lambda: str(email or '').strip().lower(),
             account_name=None,
+        )
+
+    @classmethod
+    def slack_new_signup_failed(
+        cls,
+        account_id: int,
+        channel: Optional[str],
+        error: Optional[str],
+    ):
+        """Record a signup notification the Slack API refused.
+
+        account_id: the signed up account, the object of the event;
+        the event itself belongs to no account.
+        """
+        cls._event(
+            event_category=EventCategory.SLACK,
+            event_type=SlackEvents.NEW_SIGNUP,
+            user=None,
+            auth_type=None,
+            account_id=NO_ACCOUNT,
+            object_id=account_id,
+            payload={'channel': channel, 'error': error},
         )
 
     @classmethod
