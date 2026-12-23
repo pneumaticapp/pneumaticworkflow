@@ -376,6 +376,78 @@ def test_create_rules__with_data__ok():
     assert group_and.value == '100'
 
 
+def test_create_rulesets__duplicate_api_name__last_wins():
+
+    """
+    Two rulesets with the same api_name in create_rulesets.
+    The second must replace the first instead of IntegrityError.
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user, tasks_count=1)
+    fieldset = FieldsetTemplate.objects.create(
+        template=template,
+        account=account,
+        name='Fieldset',
+    )
+    field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        fieldset=fieldset,
+        name='Amount',
+        type=FieldType.NUMBER,
+        order=1,
+    )
+    service = FieldSetTemplateService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=fieldset,
+    )
+    rulesets_data = [
+        {
+            'api_name': 'ruleset-dup',
+            'fields': [field.api_name],
+            'groups_or': [
+                {
+                    'groups_and': [
+                        {
+                            'operator': FieldSetRuleOperator.SUM_EQUAL,
+                            'value': '100',
+                        },
+                    ],
+                },
+            ],
+        },
+        {
+            'api_name': 'ruleset-dup',
+            'fields': [field.api_name],
+            'groups_or': [
+                {
+                    'groups_and': [
+                        {
+                            'operator': FieldSetRuleOperator.SUM_EQUAL,
+                            'value': '200',
+                        },
+                    ],
+                },
+            ],
+        },
+    ]
+
+    # act
+    service.create_rulesets(rulesets_data=rulesets_data)
+
+    # assert
+    assert fieldset.rulesets.count() == 1
+    ruleset = fieldset.rulesets.first()
+    assert ruleset.api_name == 'ruleset-dup'
+    group_and = ruleset.groups_or.first().groups_and.first()
+    assert group_and.value == '200'
+
+
 def test__create_related__default_params__ok(mocker):
 
     """
