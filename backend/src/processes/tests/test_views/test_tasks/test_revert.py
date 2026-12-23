@@ -708,6 +708,46 @@ def test_revert__return_target_ends_workflow__keep_parallel_branch_active(
     )
 
 
+def test_revert__first_task__validation_error(api_client):
+
+    """
+        task_1   (active, revert from)
+          |
+        task_2   (pending)
+
+    task_1 has neither parents nor a revert task:
+    there is no task to return to
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=2,
+        active_task_number=1,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_1.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0078
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.ACTIVE
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.PENDING
+
+
 def test_revert__to_first_skipped_task__validation_error(api_client):
 
     # arrange
@@ -766,6 +806,233 @@ def test_revert__to_first_skipped_task__validation_error(api_client):
     assert task_2.status == TaskStatus.ACTIVE
     task_1.refresh_from_db()
     assert task_1.status == TaskStatus.SKIPPED
+
+
+def test_revert__first_task_condition_not_passed__validation_error(
+    api_client,
+):
+
+    """
+        task_1   (completed, start condition: Approved=yes,
+          |       the kickoff field "Approved" is "no")
+        task_2   (active, revert from)
+
+    The start condition of task_1 is not passed
+    and there are no tasks before it: the return is not possible
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=2,
+        active_task_number=2,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Approved',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='no',
+        account=owner.account,
+    )
+    condition_1 = Condition.objects.create(
+        task=task_1,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_1 = Rule.objects.create(condition=condition_1)
+    Predicate.objects.create(
+        rule=rule_1,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='yes',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_2.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0079(task_1.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.ACTIVE
+
+
+def test_revert__parallel_parents_skipped_by_condition__validation_error(
+    api_client,
+):
+
+    """
+      task_1 (skipped by condition)   task_2 (skipped by condition)
+                     \\                 /
+                      task_3 (active, revert from)
+
+    Both parents of task_3 are skipped by conditions
+    and there are no tasks before them: the return is not possible
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Skip',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='yes',
+        account=owner.account,
+    )
+
+    # Task 2 has no parents
+    task_2.conditions.all().delete()
+    task_2.parents = []
+    task_2.save(update_fields=['parents'])
+
+    # Task 3 starts after tasks 1 and 2
+    task_3.parents = [task_1.api_name, task_2.api_name]
+    task_3.save(update_fields=['parents'])
+
+    # Tasks 1 and 2 are skipped if "Skip" is "yes"
+    for task in (task_1, task_2):
+        task.status = TaskStatus.SKIPPED
+        task.save(update_fields=['status'])
+        condition = Condition.objects.create(
+            task=task,
+            action=ConditionAction.SKIP_TASK,
+            order=0,
+        )
+        rule = Rule.objects.create(condition=condition)
+        Predicate.objects.create(
+            rule=rule,
+            operator=PredicateOperator.EQUAL,
+            field_type=PredicateType.STRING,
+            field=field.api_name,
+            value='yes',
+        )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0079(task_1.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.SKIPPED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.SKIPPED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+
+
+def test_revert__parallel_skip_on_return_and_skipped__validation_error(
+    api_client,
+):
+
+    """
+      task_1 (completed,              task_2 (skipped by condition)
+              skip on return)          /
+                     \\               /
+                      task_3 (active, revert from)
+
+    task_1 is skipped on return, task_2 is skipped by condition
+    and there are no tasks before them. Not all of the parents
+    are skipped on return, so the "skipped by condition" error
+    is returned
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_1.skip_on_return = True
+    task_1.save(update_fields=['skip_on_return'])
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Skip',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='yes',
+        account=owner.account,
+    )
+
+    # Task 2 has no parents and is skipped if "Skip" is "yes"
+    task_2.conditions.all().delete()
+    task_2.parents = []
+    task_2.status = TaskStatus.SKIPPED
+    task_2.save(update_fields=['parents', 'status'])
+    condition_2 = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.SKIP_TASK,
+        order=0,
+    )
+    rule_2 = Rule.objects.create(condition=condition_2)
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='yes',
+    )
+
+    # Task 3 starts after tasks 1 and 2
+    task_3.parents = [task_1.api_name, task_2.api_name]
+    task_3.save(update_fields=['parents'])
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0079(task_1.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.SKIPPED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
 
 
 def test_revert__prev_task_skipped__start_task_before_skipped(api_client):
@@ -917,6 +1184,364 @@ def test_revert__all_tasks_skipped__validation_error(api_client):
     assert task_2.status == TaskStatus.SKIPPED
     task_1.refresh_from_db()
     assert task_1.status == TaskStatus.SKIPPED
+
+
+def test_revert__skip_on_return_after_skipped_task__validation_error(
+    api_client,
+):
+
+    """
+        task_1   (skipped by condition)
+          |
+        task_2   (completed, skip on return)
+          |
+        task_3   (active, revert from)
+
+    task_2 is skipped on return, task_1 before it is skipped
+    by condition and there are no tasks before task_1:
+    the return is not possible
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_2.skip_on_return = True
+    task_2.save(update_fields=['skip_on_return'])
+    task_1.status = TaskStatus.SKIPPED
+    task_1.save(update_fields=['status'])
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Skip task 1',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='yes',
+        account=owner.account,
+    )
+    condition_1 = Condition.objects.create(
+        task=task_1,
+        action=ConditionAction.SKIP_TASK,
+        order=0,
+    )
+    rule_1 = Rule.objects.create(condition=condition_1)
+    Predicate.objects.create(
+        rule=rule_1,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='yes',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0080(task_2.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.SKIPPED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.COMPLETED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+
+
+def test_revert__prev_condition_not_passed_and_first_skipped__validation_error(
+    api_client,
+):
+
+    """
+        task_1   (skipped by condition)
+          |
+        task_2   (completed, start condition: Approved=yes,
+          |       the kickoff field "Approved" is "no")
+        task_3   (active, revert from)
+
+    The start condition of task_2 is not passed, task_1 before it
+    is skipped by condition and there are no tasks before task_1:
+    the return is not possible
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    skip_field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Skip task 1',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='yes',
+        account=owner.account,
+    )
+    approved_field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Approved',
+        api_name='field-2',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='no',
+        account=owner.account,
+    )
+
+    # Task 1 is skipped if "Skip task 1" is "yes"
+    task_1.status = TaskStatus.SKIPPED
+    task_1.save(update_fields=['status'])
+    condition_1 = Condition.objects.create(
+        task=task_1,
+        action=ConditionAction.SKIP_TASK,
+        order=0,
+    )
+    rule_1 = Rule.objects.create(condition=condition_1)
+    Predicate.objects.create(
+        rule=rule_1,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=skip_field.api_name,
+        value='yes',
+    )
+
+    # Task 2 starts after task 1 if "yes" approved
+    task_2.conditions.all().delete()
+    condition_2 = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_2 = Rule.objects.create(condition=condition_2)
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=approved_field.api_name,
+        value='yes',
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0080(task_2.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.SKIPPED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.COMPLETED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+
+
+def test_revert__deep_blocked_and_next_depth__validation_error(api_client):
+
+    """
+                 task_1   (completed)
+                 /    \\
+            task_2    task_5   (active, the branch is not joined)
+    (completed,
+     skip on return)
+               |
+            task_3             (completed, skip on return)
+               |
+            task_4             (active, revert from)
+
+    task_3 and task_2 are skipped on return, task_1 cannot be
+    restarted because its descendant task_5 is active.
+    The return went deeper than the parent of task_4, so the
+    "skipped with all the tasks before it" error has priority
+    over the "active tasks in another branch" error
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=5,
+        active_task_number=4,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_5 = workflow.tasks.get(number=5)
+    workflow.tasks.filter(id__in=[task_2.id, task_3.id]).update(
+        skip_on_return=True,
+    )
+
+    # Task 5 starts after task 1 and is active
+    task_5.conditions.all().delete()
+    task_5.parents = [task_1.api_name]
+    task_5.status = TaskStatus.ACTIVE
+    task_5.date_started = task_4.date_started
+    task_5.date_first_started = task_4.date_first_started
+    task_5.save(
+        update_fields=[
+            'parents',
+            'status',
+            'date_started',
+            'date_first_started',
+        ],
+    )
+    condition_5 = Condition.objects.create(
+        task=task_5,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_5 = Rule.objects.create(condition=condition_5)
+    Predicate.objects.create(
+        rule=rule_5,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_4.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0080(task_3.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.COMPLETED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.COMPLETED
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.ACTIVE
+    task_5.refresh_from_db()
+    assert task_5.status == TaskStatus.ACTIVE
+
+
+def test_revert__mixed_roots_skip_on_return_and_skipped__validation_error(
+    api_client,
+):
+
+    """
+      task_1 (completed,              task_2 (skipped by condition)
+              skip on return)          /
+                     \\               /
+                      task_3 (completed, skip on return)
+                         |
+                      task_4 (active, revert from)
+
+    task_3 is skipped on return, before it task_1 is skipped
+    on return and task_2 is skipped by condition, there are no
+    tasks before them. Not all of the first tasks are skipped
+    on return, so the "skipped with all the tasks before it"
+    error is returned
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=4,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    workflow.tasks.filter(id__in=[task_1.id, task_3.id]).update(
+        skip_on_return=True,
+    )
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Skip',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='yes',
+        account=owner.account,
+    )
+
+    # Task 2 has no parents and is skipped if "Skip" is "yes"
+    task_2.conditions.all().delete()
+    task_2.parents = []
+    task_2.status = TaskStatus.SKIPPED
+    task_2.save(update_fields=['parents', 'status'])
+    condition_2 = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.SKIP_TASK,
+        order=0,
+    )
+    rule_2 = Rule.objects.create(condition=condition_2)
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='yes',
+    )
+
+    # Task 3 starts after tasks 1 and 2
+    task_3.parents = [task_1.api_name, task_2.api_name]
+    task_3.save(update_fields=['parents'])
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_4.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0080(task_3.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.SKIPPED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.COMPLETED
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.ACTIVE
 
 
 def test_revert__revert_task_skip_on_return__start_prev_task(api_client):
@@ -1508,6 +2133,116 @@ def test_revert__chain_skip_on_return_to_first_task__validation_error(
     assert response.status_code == 400
     assert response.data['code'] == ErrorCode.VALIDATION_ERROR
     assert response.data['message'] == messages.MSG_PW_0092(task_1.name)
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.COMPLETED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+
+
+def test_revert__parallel_parents_skip_on_return__validation_error(
+    api_client,
+):
+
+    """
+      task_1 (completed,              task_2 (completed,
+              skip on return)                 skip on return)
+                     \\                 /
+                      task_3 (active, revert from)
+
+    Both parents of task_3 are skipped on return
+    and there are no tasks before them: the return is not possible
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+
+    # Task 2 has no parents
+    task_2.conditions.all().delete()
+    task_2.parents = []
+    task_2.save(update_fields=['parents'])
+    workflow.tasks.filter(id__in=[task_1.id, task_2.id]).update(
+        skip_on_return=True,
+    )
+
+    # Task 3 starts after tasks 1 and 2
+    task_3.parents = [task_1.api_name, task_2.api_name]
+    task_3.save(update_fields=['parents'])
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0092(task_1.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.COMPLETED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+
+
+def test_revert__revert_task_skip_on_return_first__validation_error(
+    api_client,
+):
+
+    """
+        task_1   (completed, skip on return)
+          |
+        task_2   (completed)
+          |
+        task_3   (active, revert from, revert task: task_1)
+
+    The return goes to the revert task task_1, not to the parent
+    task_2. task_1 is skipped on return and there are no tasks
+    before it: the return is not possible
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=3,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_1.skip_on_return = True
+    task_1.save(update_fields=['skip_on_return'])
+    task_3.revert_task = task_1.api_name
+    task_3.save(update_fields=['revert_task'])
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0092(task_1.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
     task_1.refresh_from_db()
     assert task_1.status == TaskStatus.COMPLETED
     task_2.refresh_from_db()
@@ -2126,6 +2861,210 @@ def test_revert__unrelated_active_branch__validation_error(api_client):
     assert task_3.status == TaskStatus.ACTIVE
     task_4.refresh_from_db()
     assert task_4.status == TaskStatus.ACTIVE
+
+
+def test_revert__skipped_by_condition_and_parent_blocked__validation_error(
+    api_client,
+):
+
+    """
+                 task_1   (completed)
+                 /    \\
+            task_2    task_4   (active, the branch is not joined)
+    (skipped by condition)
+               |
+            task_3             (active, revert from)
+
+    task_2 cannot be started because of the skip condition,
+    task_1 cannot be restarted because its descendant task_4
+    is active: the return is not possible
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=3,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    field = TaskField.objects.create(
+        kickoff=workflow.kickoff_instance,
+        name='Skip task 2',
+        api_name='field-1',
+        type=FieldType.STRING,
+        workflow=workflow,
+        value='yes',
+        account=owner.account,
+    )
+
+    # Task 2 is skipped if "Skip task 2" is "yes"
+    task_2.status = TaskStatus.SKIPPED
+    task_2.save(update_fields=['status'])
+    condition_2 = Condition.objects.create(
+        task=task_2,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule_2 = Rule.objects.create(condition=condition_2)
+    Predicate.objects.create(
+        rule=rule_2,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.STRING,
+        field=field.api_name,
+        value='yes',
+    )
+
+    # Task 4 starts after task 1 and is active
+    task_4.conditions.all().delete()
+    task_4.parents = [task_1.api_name]
+    task_4.status = TaskStatus.ACTIVE
+    task_4.date_started = task_3.date_started
+    task_4.date_first_started = task_3.date_first_started
+    task_4.save(
+        update_fields=[
+            'parents',
+            'status',
+            'date_started',
+            'date_first_started',
+        ],
+    )
+    condition_4 = Condition.objects.create(
+        task=task_4,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_4 = Rule.objects.create(condition=condition_4)
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_3.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0096(task_2.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.SKIPPED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.ACTIVE
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.ACTIVE
+
+
+def test_revert__skip_on_return_root_and_blocked__validation_error(
+    api_client,
+):
+
+    """
+                 task_1   (completed)
+                 /    \\
+            task_2    task_5   (active, the branch is not joined)
+    (completed,
+     skip on return)       task_3   (completed, skip on return)
+                \\        /
+                  task_4         (active, revert from)
+
+    task_2 is skipped on return and task_1 cannot be restarted
+    because its descendant task_5 is active. task_3 is skipped
+    on return and there are no tasks before it. Not all of the
+    first tasks are skipped on return, so the "active tasks
+    in another branch" error is returned
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=5,
+        active_task_number=4,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_5 = workflow.tasks.get(number=5)
+
+    # Task 3 has no parents
+    task_3.conditions.all().delete()
+    task_3.parents = []
+    task_3.save(update_fields=['parents'])
+    workflow.tasks.filter(id__in=[task_2.id, task_3.id]).update(
+        skip_on_return=True,
+    )
+
+    # Task 4 starts after tasks 2 and 3
+    task_4.parents = [task_2.api_name, task_3.api_name]
+    task_4.save(update_fields=['parents'])
+
+    # Task 5 starts after task 1 and is active
+    task_5.conditions.all().delete()
+    task_5.parents = [task_1.api_name]
+    task_5.status = TaskStatus.ACTIVE
+    task_5.date_started = task_4.date_started
+    task_5.date_first_started = task_4.date_first_started
+    task_5.save(
+        update_fields=[
+            'parents',
+            'status',
+            'date_started',
+            'date_first_started',
+        ],
+    )
+    condition_5 = Condition.objects.create(
+        task=task_5,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_5 = Rule.objects.create(condition=condition_5)
+    Predicate.objects.create(
+        rule=rule_5,
+        operator=PredicateOperator.COMPLETED_OR_SKIPPED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        f'/v2/tasks/{task_4.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == messages.MSG_PW_0096(task_2.name)
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.COMPLETED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.COMPLETED
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.ACTIVE
+    task_5.refresh_from_db()
+    assert task_5.status == TaskStatus.ACTIVE
 
 
 def test_revert__unrelated_active_branch__ok(api_client):
