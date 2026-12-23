@@ -107,3 +107,7 @@ MSG_FS_0021 = _('Validation rule failed.')
 MSG_FS_0022 = _(
     'A sum rule requires at least one field.',
 )
+MSG_FS_0023 = lambda api_name: format_lazy(
+    _('Duplicate ruleset api_name "{api_name}".'),
+    api_name=api_name,
+)

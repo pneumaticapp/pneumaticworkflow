@@ -3191,6 +3191,91 @@ def test_update__validator_own_field__ok(mocker, api_client):
     assert group_and_data['field'] == 'field-a'
 
 
+def test_update__same_field_duplicate_ruleset_api_name__validation_error(
+    mocker,
+    api_client,
+):
+
+    """ Duplicate api_name in the same field's rulesets returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user, is_active=True, tasks_count=1)
+    task = template.tasks.first()
+    kickoff = template.kickoff_instance
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.template_updated',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.put(
+        f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'name': template.name,
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {
+                'id': kickoff.id,
+                'fields': [
+                    {
+                        'name': 'Field A',
+                        'type': FieldType.STRING,
+                        'order': 1,
+                        'api_name': 'field-a',
+                        'rulesets': [
+                            {
+                                'api_name': 'dup-ruleset',
+                                'name': 'Rule 1',
+                                'type': FieldRuleType.VALIDATOR,
+                                'message': 'Invalid 1',
+                                'order': 1,
+                                'groups_or': [],
+                            },
+                            {
+                                'api_name': 'dup-ruleset',
+                                'name': 'Rule 2',
+                                'type': FieldRuleType.VALIDATOR,
+                                'message': 'Invalid 2',
+                                'order': 2,
+                                'groups_or': [],
+                            },
+                        ],
+                    },
+                ],
+            },
+            'tasks': [
+                {
+                    'id': task.id,
+                    'api_name': task.api_name,
+                    'number': task.number,
+                    'name': task.name,
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['details']['api_name'] == 'field-a'
+    assert 'dup-ruleset' in str(response.data['message'])
+
+
 def test_update__show_self_reference__validation_error(
     mocker,
     api_client,

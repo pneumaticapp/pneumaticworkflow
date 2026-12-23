@@ -13,6 +13,7 @@ from src.processes.messages.fieldset import (
     MSG_FS_0015,
     MSG_FS_0016,
     MSG_FS_0022,
+    MSG_FS_0023,
 )
 from src.processes.models.templates.fields import (
     FieldTemplate,
@@ -4073,6 +4074,103 @@ def test_update__sum_rule_empty_fields__validation_error(mocker, api_client):
     # assert
     assert response.status_code == 400
     assert response.data['message'] == MSG_FS_0022
+
+
+@pytest.mark.parametrize('is_bound', (True, False))
+def test_update__fieldset_duplicate_ruleset_api_name__validation_error(
+    is_bound,
+    mocker,
+    api_client,
+):
+
+    """ Duplicate api_name in rulesets of a new or bound fieldset """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user, is_active=True, tasks_count=1)
+    task = template.tasks.first()
+    ruleset_data = {
+        'api_name': 'dup-ruleset',
+        'message': 'Sum must be 10',
+        'order': 0,
+        'fields': ['num-1'],
+        'groups_or': [
+            {
+                'groups_and': [
+                    {
+                        'operator': FieldSetRuleOperator.SUM_EQUAL,
+                        'value': '10',
+                    },
+                ],
+            },
+        ],
+    }
+    fieldset_data = {
+        'order': 0,
+        'rulesets': [ruleset_data, ruleset_data],
+    }
+    if is_bound:
+        fieldset = create_test_fieldset_template(
+            account=account,
+            template=template,
+            task=task,
+        )
+        fieldset_data['shared_fieldset_id'] = fieldset.shared_fieldset_id
+        fieldset_data['api_name'] = fieldset.api_name
+    else:
+        shared_fieldset = create_test_shared_fieldset(account=account)
+        fieldset_data['shared_fieldset_id'] = shared_fieldset.id
+        fieldset_data['fields'] = [
+            {
+                'name': 'Number 1',
+                'type': FieldType.NUMBER,
+                'order': 1,
+                'api_name': 'num-1',
+            },
+        ]
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService.template_updated',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.put(
+        path=f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'name': template.name,
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    'id': task.id,
+                    'api_name': task.api_name,
+                    'number': task.number,
+                    'name': task.name,
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                    'fieldsets': [fieldset_data],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0023(api_name='dup-ruleset')
 
 
 def test_update__bound_fieldset_sum_empty_fields__validation_error(

@@ -16,7 +16,7 @@ from src.processes.enums import (
     FieldSetRuleOperator,
 )
 from src.processes.models.templates.fields import FieldTemplate
-from src.processes.messages.fieldset import MSG_FS_0022
+from src.processes.messages.fieldset import MSG_FS_0022, MSG_FS_0023
 from src.processes.messages.template import (
     MSG_PT_0079,
     MSG_PT_0081,
@@ -1722,6 +1722,112 @@ def test_partial_update__show_nonexistent_field__validation_error(api_client):
     # assert
     assert response.status_code == 400
     assert response.data['message'] == MSG_PT_0081(field='nonexistent-field')
+
+
+def test_partial_update__duplicate_field_ruleset_api_name__validation_error(
+    api_client,
+):
+
+    """ Duplicate api_name in rulesets of one field returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    fieldset = create_test_shared_fieldset(account=account)
+    ruleset_data = {
+        'api_name': 'dup-ruleset',
+        'name': 'Rule',
+        'type': FieldRuleType.VALIDATOR,
+        'message': 'Value is invalid',
+        'groups_or': [],
+    }
+    data = {
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [ruleset_data, ruleset_data],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.patch(
+        f'/fieldsets/{fieldset.id}',
+        data=data,
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert 'dup-ruleset' in str(response.data['message'])
+
+
+def test_partial_update__duplicate_ruleset_api_name__validation_error(
+    api_client,
+):
+
+    """ Duplicate api_name in fieldset rulesets returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    fieldset = create_test_shared_fieldset(account=account)
+    data = {
+        'fields': [
+            {
+                'name': 'Number 1',
+                'type': FieldType.NUMBER,
+                'order': 1,
+                'api_name': 'f-1',
+            },
+        ],
+        'rulesets': [
+            {
+                'api_name': 'dup-ruleset',
+                'message': 'Sum 1',
+                'fields': ['f-1'],
+                'groups_or': [
+                    {
+                        'groups_and': [
+                            {
+                                'operator': FieldSetRuleOperator.SUM_EQUAL,
+                                'value': '10',
+                            },
+                        ],
+                    },
+                ],
+            },
+            {
+                'api_name': 'dup-ruleset',
+                'message': 'Sum 2',
+                'fields': ['f-1'],
+                'groups_or': [
+                    {
+                        'groups_and': [
+                            {
+                                'operator': FieldSetRuleOperator.SUM_EQUAL,
+                                'value': '20',
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.patch(
+        f'/fieldsets/{fieldset.id}',
+        data=data,
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0023(api_name='dup-ruleset')
 
 
 def test_partial_update__sum_rule_empty_fields__validation_error(api_client):

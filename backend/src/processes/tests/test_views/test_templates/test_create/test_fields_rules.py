@@ -1063,6 +1063,68 @@ def test_create__show_invalid_source_field__validation_error(
     assert not Template.objects.filter(account=account).exists()
 
 
+def test_create__same_field_duplicate_ruleset_api_name__validation_error(
+    api_client,
+):
+
+    """ Duplicate api_name in rulesets of one field returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    ruleset_data = {
+        'api_name': 'dup-ruleset',
+        'name': 'Rule',
+        'type': FieldRuleType.VALIDATOR,
+        'message': 'Value is invalid',
+        'groups_or': [],
+    }
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.post(
+        '/templates',
+        data={
+            'name': 'Template',
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    'number': 1,
+                    'name': 'First step',
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                    'fields': [
+                        {
+                            'type': FieldType.STRING,
+                            'name': 'Field A',
+                            'order': 1,
+                            'api_name': 'field-a',
+                            'rulesets': [ruleset_data, ruleset_data],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert 'dup-ruleset' in str(response.data['message'])
+    assert not Template.objects.filter(account=account).exists()
+
+
 def test_create__show_on_date_from_string__ok(api_client):
 
     """
