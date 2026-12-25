@@ -1097,6 +1097,100 @@ def test_update_rules__existing_rule__ok(mocker):
     create_ruleset_mock.assert_not_called()
 
 
+def test_update_rules__existing_rule_empty_fields__stripped(
+    mocker,
+):
+
+    """Regression: empty fields from serializer default=list
+    must not be passed to partial_update for existing rulesets."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user, tasks_count=1)
+    fieldset = FieldsetTemplate.objects.create(
+        template=template,
+        account=account,
+        name='Fieldset',
+    )
+    ruleset = FieldSetTemplateRuleSet.objects.create(
+        account=account,
+        fieldset=fieldset,
+        api_name='ruleset-1',
+    )
+    service = FieldSetTemplateService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=fieldset,
+    )
+    partial_update_mock = mocker.patch(
+        'src.processes.services.fieldsets.fieldset.'
+        'FieldsetTemplateRuleSetService.partial_update',
+    )
+    ruleset_data = {
+        'api_name': ruleset.api_name,
+        'fields': [],
+        'groups_or': [],
+    }
+
+    # act
+    service.update_rulesets(rulesets_data=[ruleset_data])
+
+    # assert — 'fields' must be stripped from the call
+    partial_update_mock.assert_called_once_with(
+        api_name=ruleset.api_name,
+        groups_or=[],
+    )
+
+
+def test_update_rules__existing_rule_nonempty_fields__passed(
+    mocker,
+):
+
+    """Non-empty fields must be forwarded to partial_update."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user, tasks_count=1)
+    fieldset = FieldsetTemplate.objects.create(
+        template=template,
+        account=account,
+        name='Fieldset',
+    )
+    ruleset = FieldSetTemplateRuleSet.objects.create(
+        account=account,
+        fieldset=fieldset,
+        api_name='ruleset-1',
+    )
+    service = FieldSetTemplateService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=fieldset,
+    )
+    partial_update_mock = mocker.patch(
+        'src.processes.services.fieldsets.fieldset.'
+        'FieldsetTemplateRuleSetService.partial_update',
+    )
+    ruleset_data = {
+        'api_name': ruleset.api_name,
+        'fields': ['num-1', 'num-2'],
+        'groups_or': [],
+    }
+
+    # act
+    service.update_rulesets(rulesets_data=[ruleset_data])
+
+    # assert — non-empty fields must pass through
+    partial_update_mock.assert_called_once_with(
+        api_name=ruleset.api_name,
+        fields=['num-1', 'num-2'],
+        groups_or=[],
+    )
+
+
 def test_update_rules__new_rule__ok(mocker):
 
     """
