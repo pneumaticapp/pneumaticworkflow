@@ -360,11 +360,17 @@ class FieldsetMixin:
                     'order', 'title', 'description',
                     'rulesets',
                 }
-                service.partial_update(
-                    **{k: fieldset_data[k]
-                       for k in partial_keys
-                       if k in fieldset_data},
-                )
+                try:
+                    service.partial_update(
+                        **{k: fieldset_data[k]
+                           for k in partial_keys
+                           if k in fieldset_data},
+                    )
+                except BaseServiceException as ex:
+                    raise_validation_error(
+                        api_name=fieldset_api_name,
+                        message=ex.message,
+                    )
                 fieldsets_api_names.add(fieldset.api_name)
             else:
                 shared_fieldset = fieldset_data['shared_fieldset_id']

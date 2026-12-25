@@ -1,4 +1,7 @@
+import contextlib
 from typing import Dict, List
+
+from src.processes.messages.fieldset import MSG_FS_0023
 
 
 class TemplateRulesetsMixin:
@@ -25,11 +28,24 @@ class TemplateRulesetsMixin:
         except self.ruleset_exception_class as ex:
             raise self.parent_service_exception(message=ex.message) from ex
 
+    def _validate_unique_api_names(self, rulesets_data: List[Dict]):
+        seen = set()
+        for ruleset_data in rulesets_data:
+            api_name = ruleset_data.get('api_name')
+            if api_name:
+                if api_name in seen:
+                    raise self.parent_service_exception(
+                        message=MSG_FS_0023(api_name=api_name),
+                    )
+                seen.add(api_name)
+
     def create_rulesets(self, rulesets_data: List[Dict]):
+        self._validate_unique_api_names(rulesets_data)
         for ruleset_data in rulesets_data:
             self.create_ruleset(ruleset_data)
 
     def update_rulesets(self, rulesets_data: List[Dict]):
+        self._validate_unique_api_names(rulesets_data)
         existing_rulesets = {
             ruleset.api_name: ruleset
             for ruleset in self.instance.rulesets.all()
@@ -44,14 +60,20 @@ class TemplateRulesetsMixin:
                     auth_type=self.auth_type,
                     instance=existing_rulesets[ruleset_api_name],
                 )
-                service.partial_update(**ruleset_data)
+                update_data = dict(ruleset_data)
+                if not update_data.get('fields'):
+                    update_data.pop('fields', None)
+                service.partial_update(**update_data)
                 ruleset_api_names.add(ruleset_api_name)
             else:
                 ruleset = self.create_ruleset(ruleset_data)
+                existing_rulesets[ruleset.api_name] = ruleset
                 ruleset_api_names.add(ruleset.api_name)
         self.instance.rulesets.exclude(
             api_name__in=ruleset_api_names,
         ).delete()
+        with contextlib.suppress(AttributeError, KeyError):
+            del self.instance._prefetched_objects_cache['rulesets']
 
 
 class RuleGroupsSyncMixin:
@@ -76,6 +98,7 @@ class RuleGroupsSyncMixin:
                     group_or=group_or,
                     group_and_data=group_and_data,
                 )
+                existing_groups_and[group_and.api_name] = group_and
             groups_and_api_names.add(group_and.api_name)
         group_or.groups_and.exclude(
             api_name__in=groups_and_api_names,
@@ -98,6 +121,7 @@ class RuleGroupsSyncMixin:
                 group_or = self._create_group_or(
                     group_or_data=group_or_data,
                 )
+                existing_groups_or[group_or.api_name] = group_or
             groups_or_api_names.add(group_or.api_name)
         self.instance.groups_or.exclude(
             api_name__in=groups_or_api_names,

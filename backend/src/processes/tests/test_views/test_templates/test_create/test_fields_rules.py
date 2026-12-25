@@ -14,7 +14,13 @@ from src.processes.models.templates.fields import (
     FieldTemplateRuleGroupOr,
     FieldTemplateRuleSet,
 )
-from src.processes.messages.template import MSG_PT_0079, MSG_PT_0080
+from src.processes.messages.template import (
+    MSG_PT_0079,
+    MSG_PT_0080,
+    MSG_PT_0081,
+    MSG_PT_0083,
+)
+from src.processes.models.templates.template import Template
 from src.processes.tests.fixtures import (
     create_test_account,
     create_test_group,
@@ -482,6 +488,7 @@ def test_create_task_field_rules__date_invalid_value__validation_error(
                                 {
                                     'name': 'Some name',
                                     'type': FieldRuleType.VALIDATOR,
+                                    'message': 'Date is invalid',
                                     'groups_or': [
                                         {
                                             'groups_and': [
@@ -881,7 +888,6 @@ def test_create_kickoff_field_rules__group_value_type__ok(api_client):
     assert group_and.value_type == FieldRuleValueType.GROUP
 
 
-
 def test_create__date_show_rule_cross_field__ok(api_client):
 
     """ Show rule from a Date field to another field accepts
@@ -968,6 +974,155 @@ def test_create__date_show_rule_cross_field__ok(api_client):
     )
     assert group_and['field'] == 'date-field'
     assert group_and['value'] == '1577836800'
+
+
+@pytest.mark.parametrize(
+    ('source_api_name', 'message'),
+    (
+        ('field-a', MSG_PT_0083),
+        ('nonexistent-field', MSG_PT_0081(field='nonexistent-field')),
+    ),
+)
+def test_create__show_invalid_source_field__validation_error(
+    source_api_name,
+    message,
+    api_client,
+):
+
+    """
+    Show rule referencing its own or a nonexistent field returns 400,
+    nothing is saved
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.post(
+        '/templates',
+        data={
+            'name': 'Template',
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    'number': 1,
+                    'name': 'First step',
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                    'fields': [
+                        {
+                            'type': FieldType.STRING,
+                            'name': 'Field A',
+                            'order': 1,
+                            'api_name': 'field-a',
+                            'rulesets': [
+                                {
+                                    'name': 'Show rule',
+                                    'type': FieldRuleType.SHOW,
+                                    'order': 1,
+                                    'groups_or': [
+                                        {
+                                            'groups_and': [
+                                                {
+                                                    'field': source_api_name,
+                                                    'operator': (
+                                                        FieldRuleOperator
+                                                        .EQUAL
+                                                    ),
+                                                    'value': 'yes',
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == message
+    assert not Template.objects.filter(account=account).exists()
+
+
+def test_create__same_field_duplicate_ruleset_api_name__validation_error(
+    api_client,
+):
+
+    """ Duplicate api_name in rulesets of one field returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    ruleset_data = {
+        'api_name': 'dup-ruleset',
+        'name': 'Rule',
+        'type': FieldRuleType.VALIDATOR,
+        'message': 'Value is invalid',
+        'groups_or': [],
+    }
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.post(
+        '/templates',
+        data={
+            'name': 'Template',
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {},
+            'tasks': [
+                {
+                    'number': 1,
+                    'name': 'First step',
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                    'fields': [
+                        {
+                            'type': FieldType.STRING,
+                            'name': 'Field A',
+                            'order': 1,
+                            'api_name': 'field-a',
+                            'rulesets': [ruleset_data, ruleset_data],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert 'dup-ruleset' in str(response.data['message'])
+    assert not Template.objects.filter(account=account).exists()
 
 
 def test_create__show_on_date_from_string__ok(api_client):

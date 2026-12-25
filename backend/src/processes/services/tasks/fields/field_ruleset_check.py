@@ -360,6 +360,8 @@ class FieldRuleCheckService:
         source = self._get_source(predicate, fields_by_api_name)
         if source is None:
             return False
+        if source is not self.field and source.is_hidden:
+            return False
 
         op_func = self.OPERATOR_MAP.get(predicate.operator)
         if op_func is None:
