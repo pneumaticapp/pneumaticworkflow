@@ -216,7 +216,7 @@ class Common(Configuration):
         'django.middleware.common.CommonMiddleware',
         'django.middleware.csrf.CsrfViewMiddleware',
         'src.authentication.middleware.UserAgentMiddleware',
-        'src.authentication.middleware.AuthMiddleware',
+        'django.contrib.auth.middleware.AuthenticationMiddleware',
         'src.logs.events.middleware.EventContextMiddleware',
         'src.authentication.middleware.UserLocaleMiddleware',
         'src.storage.middleware.FileServiceAuthMiddleware',

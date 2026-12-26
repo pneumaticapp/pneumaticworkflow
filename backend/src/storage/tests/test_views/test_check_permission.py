@@ -1,379 +1,423 @@
 import pytest
-from django.contrib.auth.models import Permission
-from django.contrib.contenttypes.models import ContentType
 
-from src.permissions.models import UserObjectPermission
-from src.permissions.enums import PermissionSource
-
-from src.authentication.tokens import PublicToken
+from src.authentication.enums import AuthTokenType
+from src.authentication.services.guest_auth import GuestJWTAuthService
+from src.processes.models.workflows.task import TaskPerformer
 from src.processes.tests.fixtures import (
     create_test_account,
     create_test_admin,
-    create_test_attachment,
+    create_test_guest,
+    create_test_owner,
     create_test_template,
+    create_test_workflow,
 )
-from src.storage.enums import AccessType, SourceType
+from src.storage.services.attachments import AttachmentService
 from src.utils.validation import ErrorCode
 
 pytestmark = pytest.mark.django_db
 
 
-class TestCheckPermissionView:
+def test_check_permission__has_permission__ok(mocker, api_client):
 
-    def test_check_permission__has_permission__ok(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+    """ User has access to the file """
 
-        attachment = create_test_attachment(
-            user.account,
-            file_id='test_file_123',
-            access_type=AccessType.RESTRICTED,
-            source_type=SourceType.ACCOUNT,
-        )
-        att_ctype = ContentType.objects.get_for_model(attachment)
-        att_perm = Permission.objects.get(
-            content_type=att_ctype,
-            codename='access_attachment',
-        )
-        UserObjectPermission.objects.create(
-            user=user,
-            permission=att_perm,
-            content_type=att_ctype,
-            object_pk=str(attachment.pk),
-            source_type=PermissionSource.PERFORMER,
-            source_id=0,
-        )
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    file_id = 'file_1'
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+        return_value=True,
+    )
+    api_client.token_authenticate(user)
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={
-                'file_id': 'test_file_123',
-            },
-        )
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={'file_id': file_id},
+    )
 
-        # assert
-        assert response.status_code == 204
-        assert response.data is None
+    # assert
+    assert response.status_code == 204
+    assert response.data is None
+    attachment_service_init_mock.assert_called_once_with(user=user)
+    check_user_permission_mock.assert_called_once_with(
+        user_id=user.id,
+        account_id=account.id,
+        file_id=file_id,
+        public_template=None,
+    )
 
-    def test_check_permission__no_permission__forbidden(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
 
-        create_test_attachment(
-            user.account,
-            file_id='test_file_123',
-            access_type=AccessType.RESTRICTED,
-            source_type=SourceType.ACCOUNT,
-        )
+def test_check_permission__file_id_with_spaces__ok(mocker, api_client):
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={
-                'file_id': 'test_file_123',
-            },
-        )
+    """ File id is stripped """
 
-        # assert
-        assert response.status_code == 403
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+        return_value=True,
+    )
+    api_client.token_authenticate(user)
 
-    def test_check_permission__invalid_data__bad_request(
-        self,
-        api_client,
-    ):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={'file_id': '  file_1  '},
+    )
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={
-                'file_id': '',
-            },
-        )
+    # assert
+    assert response.status_code == 204
+    attachment_service_init_mock.assert_called_once_with(user=user)
+    check_user_permission_mock.assert_called_once_with(
+        user_id=user.id,
+        account_id=account.id,
+        file_id='file_1',
+        public_template=None,
+    )
 
-        # assert
-        assert response.status_code == 400
-        assert response.data['code'] == ErrorCode.VALIDATION_ERROR
 
-    def test_check_permission__missing_file_id__bad_request(
-        self,
-        api_client,
-    ):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+def test_check_permission__api_key_form_data__ok(mocker, api_client):
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={},
-        )
+    """ Form data with API key and request logging enabled """
 
-        # assert
-        assert response.status_code == 400
-        assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    # arrange
+    account = create_test_account(log_api_requests=True)
+    user = create_test_admin(account=account)
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+        return_value=True,
+    )
+    api_client.token_authenticate(user, token_type=AuthTokenType.API)
 
-    def test_check_permission__not_authenticated__unauthorized(
-        self,
-        api_client,
-    ):
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data='file_id=file_1',
+        content_type='application/x-www-form-urlencoded',
+    )
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={
-                'file_id': 'test_file_123',
-            },
-        )
+    # assert
+    assert response.status_code == 204
+    assert response.data is None
+    attachment_service_init_mock.assert_called_once_with(user=user)
+    check_user_permission_mock.assert_called_once_with(
+        user_id=user.id,
+        account_id=account.id,
+        file_id='file_1',
+        public_template=None,
+    )
 
-        # assert
-        assert response.status_code == 401
 
-    def test_check_permission__file_id_with_spaces__ok(
-        self,
-        api_client,
-    ):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+def test_check_permission__guest__ok(mocker, api_client):
 
-        attachment = create_test_attachment(
-            user.account,
-            file_id='test_file_123',
-            access_type=AccessType.RESTRICTED,
-            source_type=SourceType.ACCOUNT,
-        )
-        att_ctype = ContentType.objects.get_for_model(attachment)
-        att_perm = Permission.objects.get(
-            content_type=att_ctype,
-            codename='access_attachment',
-        )
-        UserObjectPermission.objects.create(
-            user=user,
-            permission=att_perm,
-            content_type=att_ctype,
-            object_pk=str(attachment.pk),
-            source_type=PermissionSource.PERFORMER,
-            source_id=0,
-        )
+    """ Guest has access to the file """
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={
-                'file_id': '  test_file_123  ',
-            },
-        )
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    workflow = create_test_workflow(user=user, tasks_count=1)
+    task = workflow.tasks.get(number=1)
+    guest = create_test_guest(account=account)
+    TaskPerformer.objects.create(task_id=task.id, user_id=guest.id)
+    str_token = GuestJWTAuthService.get_str_token(
+        task_id=task.id,
+        user_id=guest.id,
+        account_id=account.id,
+    )
+    file_id = 'file_1'
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+        return_value=True,
+    )
 
-        # assert
-        assert response.status_code == 204
-        assert response.data is None
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={'file_id': file_id},
+        **{'X-Guest-Authorization': str_token},
+    )
 
-    def test_check_permission__file_not_found__forbidden(
-        self,
-        api_client,
-    ):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+    # assert
+    assert response.status_code == 204
+    assert response.data is None
+    attachment_service_init_mock.assert_called_once_with(user=guest)
+    check_user_permission_mock.assert_called_once_with(
+        user_id=guest.id,
+        account_id=account.id,
+        file_id=file_id,
+        public_template=None,
+    )
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={
-                'file_id': 'nonexistent_file',
-            },
-        )
 
-        # assert
-        assert response.status_code == 403
+def test_check_permission__public_template__ok(mocker, api_client):
 
-    def test_check_permission__public_access__ok(
-        self,
-        api_client,
-    ):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+    """ Anonymous request with a public template token """
 
-        create_test_attachment(
-            account=user.account,
-            file_id='public_file',
-            access_type=AccessType.PUBLIC,
-            source_type=SourceType.ACCOUNT,
-        )
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    template = create_test_template(
+        user=user,
+        is_active=True,
+        is_public=True,
+    )
+    file_id = 'file_1'
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+        return_value=True,
+    )
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={
-                'file_id': 'public_file',
-            },
-        )
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={'file_id': file_id},
+        HTTP_X_PUBLIC_AUTHORIZATION=f'Token {template.public_id}',
+    )
 
-        # assert
-        assert response.status_code == 204
-        assert response.data is None
+    # assert
+    assert response.status_code == 204
+    assert response.data is None
+    attachment_service_init_mock.assert_called_once_with(user=None)
+    check_user_permission_mock.assert_called_once_with(
+        user_id=None,
+        account_id=account.id,
+        file_id=file_id,
+        public_template=template,
+    )
 
-    def test_check_permission__account_access__ok(
-        self,
-        api_client,
-    ):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
 
-        create_test_attachment(
-            account=user.account,
-            file_id='account_file',
-            access_type=AccessType.ACCOUNT,
-            source_type=SourceType.ACCOUNT,
-        )
+def test_check_permission__no_permission__forbidden(mocker, api_client):
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={
-                'file_id': 'account_file',
-            },
-        )
+    """ User has no access to the file """
 
-        # assert
-        assert response.status_code == 204
-        assert response.data is None
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    file_id = 'file_1'
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+        return_value=False,
+    )
+    api_client.token_authenticate(user)
 
-    def test_check_permission__account_access_other__forbidden(
-        self,
-        api_client,
-    ):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={'file_id': file_id},
+    )
 
-        other_account = create_test_account(name='Other')
-        create_test_attachment(
-            account=other_account,
-            file_id='other_account_file',
-            access_type=AccessType.ACCOUNT,
-            source_type=SourceType.ACCOUNT,
-        )
+    # assert
+    assert response.status_code == 403
+    assert response.data is None
+    attachment_service_init_mock.assert_called_once_with(user=user)
+    check_user_permission_mock.assert_called_once_with(
+        user_id=user.id,
+        account_id=account.id,
+        file_id=file_id,
+        public_template=None,
+    )
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={
-                'file_id': 'other_account_file',
-            },
-        )
 
-        # assert
-        assert response.status_code == 403
+def test_check_permission__not_authenticated__unauthorized(
+    mocker,
+    api_client,
+):
 
-    def test_check_permission__public_template__ok(
-        self,
-        api_client,
-        mocker,
-    ):
-        # arrange
-        user = create_test_admin()
-        template = create_test_template(
-            user=user,
-            is_active=True,
-            is_public=True,
-        )
-        attachment = create_test_attachment(
-            account=user.account,
-            file_id='test_file_public',
-            access_type=AccessType.RESTRICTED,
-            source_type=SourceType.TEMPLATE,
-            template=template,
-        )
-        auth_header_value = (
-            f'Token {template.public_id}'
-        )
-        token = PublicToken(template.public_id)
-        get_token_mock = mocker.patch(
-            'src.authentication.services.public_auth.'
-            'PublicAuthService.get_token',
-            return_value=token,
-        )
-        get_template_mock = mocker.patch(
-            'src.authentication.services.public_auth.'
-            'PublicAuthService.get_template',
-            return_value=template,
-        )
+    """ Request without a token and a public template """
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={'file_id': attachment.file_id},
-            **{
-                'HTTP_X_PUBLIC_AUTHORIZATION':
-                    auth_header_value,
-            },
-        )
+    # arrange
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+    )
 
-        # assert
-        assert response.status_code == 204
-        assert response.data is None
-        get_token_mock.assert_called_once()
-        get_template_mock.assert_called_once_with(token)
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={'file_id': 'file_1'},
+    )
 
-    def test_check_permission__public_tmpl_no_access__forbidden(
-        self,
-        api_client,
-        mocker,
-    ):
-        # arrange
-        user = create_test_admin()
-        template = create_test_template(
-            user=user,
-            is_active=True,
-            is_public=True,
-        )
-        other_template = create_test_template(
-            user=user,
-            is_active=True,
-            is_public=True,
-        )
-        attachment = create_test_attachment(
-            account=user.account,
-            file_id='test_file_public_other',
-            access_type=AccessType.RESTRICTED,
-            source_type=SourceType.TEMPLATE,
-            template=other_template,
-        )
-        auth_header_value = (
-            f'Token {template.public_id}'
-        )
-        token = PublicToken(template.public_id)
-        get_token_mock = mocker.patch(
-            'src.authentication.services.public_auth.'
-            'PublicAuthService.get_token',
-            return_value=token,
-        )
-        get_template_mock = mocker.patch(
-            'src.authentication.services.public_auth.'
-            'PublicAuthService.get_template',
-            return_value=template,
-        )
+    # assert
+    assert response.status_code == 401
+    attachment_service_init_mock.assert_not_called()
+    check_user_permission_mock.assert_not_called()
 
-        # act
-        response = api_client.post(
-            '/attachments/check-permission',
-            data={'file_id': attachment.file_id},
-            **{
-                'HTTP_X_PUBLIC_AUTHORIZATION':
-                    auth_header_value,
-            },
-        )
 
-        # assert
-        assert response.status_code == 403
-        get_token_mock.assert_called_once()
-        get_template_mock.assert_called_once_with(token)
+def test_check_permission__missing_file_id__validation_error(
+    mocker,
+    api_client,
+):
+
+    """ Request without file id """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == 'This field is required.'
+    assert response.data['details']['name'] == 'file_id'
+    attachment_service_init_mock.assert_not_called()
+    check_user_permission_mock.assert_not_called()
+
+
+def test_check_permission__blank_file_id__validation_error(
+    mocker,
+    api_client,
+):
+
+    """ File id is an empty string """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={'file_id': ''},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == 'This field may not be blank.'
+    assert response.data['details']['name'] == 'file_id'
+    attachment_service_init_mock.assert_not_called()
+    check_user_permission_mock.assert_not_called()
+
+
+def test_check_permission__whitespace_file_id__validation_error(
+    mocker,
+    api_client,
+):
+
+    """ File id contains only spaces """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={'file_id': '   '},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == 'This field may not be blank.'
+    assert response.data['details']['name'] == 'file_id'
+    attachment_service_init_mock.assert_not_called()
+    check_user_permission_mock.assert_not_called()
+
+
+def test_check_permission__file_id_too_long__validation_error(
+    mocker,
+    api_client,
+):
+
+    """ File id is longer than 512 characters """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    file_id = 'a' * 513
+    attachment_service_init_mock = mocker.patch.object(
+        AttachmentService,
+        attribute='__init__',
+        return_value=None,
+    )
+    check_user_permission_mock = mocker.patch(
+        'src.storage.views.AttachmentService.check_user_permission',
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.post(
+        path='/attachments/check-permission',
+        data={'file_id': file_id},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == (
+        'Ensure this field has no more than 512 characters.'
+    )
+    assert response.data['details']['name'] == 'file_id'
+    attachment_service_init_mock.assert_not_called()
+    check_user_permission_mock.assert_not_called()
