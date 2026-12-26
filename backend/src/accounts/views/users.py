@@ -30,6 +30,7 @@ from src.accounts.queries import CountTemplatesByUserQuery
 from src.accounts.messages import MSG_A_0052
 from src.accounts.serializers.accounts import AccountCacheSerializer
 from src.accounts.serializers.user import (
+    UserCreateSerializer,
     UserPrivilegesSerializer,
     UserSerializer,
     VacationActivateSerializer,
@@ -122,6 +123,7 @@ class UsersViewSet(
     pagination_class = LimitOffsetPagination
     filter_backends = [PneumaticFilterBackend]
     action_serializer_classes = {
+        'create': UserCreateSerializer,
         'reassign': ReassignSerializer,
         'privileges': UserPrivilegesSerializer,
         'activate_vacation': VacationActivateSerializer,
@@ -221,7 +223,7 @@ class UsersViewSet(
         tags=['Accounts'],
         summary='Create user (invite)',
         description=ACCESS_ADMIN_BASE,
-        request=UserSerializer,
+        request=UserCreateSerializer,
         responses={
             200: UserSerializer,
             400: VALIDATION_ERROR,

@@ -176,6 +176,20 @@ class UserSerializer(
         return attrs
 
 
+class UserCreateSerializer(UserSerializer):
+
+    # Not in UserSerializer: it also serves the updates,
+    # where the email may be omitted.
+    class Meta(UserSerializer.Meta):
+        extra_kwargs = {
+            'email': {
+                'validators': [],
+                'required': True,
+                'allow_blank': False,
+            },
+        }
+
+
 class UserPrivilegesSerializer(UserSerializer):
     class Meta(UserSerializer.Meta):
         model = UserModel

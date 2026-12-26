@@ -595,6 +595,81 @@ def test_create__service_raise_exception__validation_error(
     )
 
 
+def test_create__skip_email__validation_error(api_client, mocker):
+
+    # arrange
+    owner = create_test_owner()
+    create_mock = mocker.patch('src.accounts.views.users.UserService.create')
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        '/accounts/users',
+        data={'first_name': 'First'},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == 'This field is required.'
+    assert response.data['details']['name'] == 'email'
+    assert response.data['details']['reason'] == 'This field is required.'
+    create_mock.assert_not_called()
+
+
+def test_create__json_body_as_form_data__validation_error(
+    api_client,
+    mocker,
+):
+
+    """ JSON sent without the "Content-Type: application/json" header:
+        urllib and curl mark such a body as a form by default """
+
+    # arrange
+    owner = create_test_owner()
+    create_mock = mocker.patch('src.accounts.views.users.UserService.create')
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        '/accounts/users',
+        data='{"email": "some@email.com"}',
+        content_type='application/x-www-form-urlencoded',
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == 'This field is required.'
+    assert response.data['details']['name'] == 'email'
+    assert response.data['details']['reason'] == 'This field is required.'
+    create_mock.assert_not_called()
+
+
+def test_create__blank_email__validation_error(api_client, mocker):
+
+    # arrange
+    owner = create_test_owner()
+    create_mock = mocker.patch('src.accounts.views.users.UserService.create')
+    api_client.token_authenticate(owner)
+
+    # act
+    response = api_client.post(
+        '/accounts/users',
+        data={'email': ''},
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == 'This field may not be blank.'
+    assert response.data['details']['name'] == 'email'
+    assert response.data['details']['reason'] == (
+        'This field may not be blank.'
+    )
+    create_mock.assert_not_called()
+
+
 def test_create__email_integer_type__validation_error(api_client, mocker):
 
     # arrange
@@ -738,7 +813,7 @@ def test_create__groups_another_account__validation_error(
     # act
     response = api_client.post(
         path='/accounts/users',
-        data={'groups': [another_group.id]},
+        data={'email': 'some@email.com', 'groups': [another_group.id]},
     )
 
     # assert
