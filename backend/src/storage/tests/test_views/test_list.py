@@ -2,261 +2,465 @@ import pytest
 from django.contrib.auth.models import Permission
 from django.contrib.contenttypes.models import ContentType
 
-from src.permissions.models import UserObjectPermission
 from src.permissions.enums import PermissionSource
-from django.test import override_settings
-
+from src.permissions.models import (
+    GroupObjectPermission,
+    UserObjectPermission,
+)
 from src.processes.tests.fixtures import (
     create_test_account,
     create_test_admin,
     create_test_attachment,
+    create_test_group,
     create_test_workflow,
 )
 from src.storage.enums import AccessType, SourceType
+from src.storage.models import Attachment
+from src.utils.validation import ErrorCode
 
 pytestmark = pytest.mark.django_db
 
 
-class TestListView:
+def test_list__all_fields__ok(settings, api_client):
 
-    @override_settings(FILE_SERVICE_URL='https://example.com')
-    def test_list__account_attachments__ok(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
-        attachment = create_test_attachment(
-            user.account,
-            file_id='file_123',
-            access_type=AccessType.ACCOUNT,
-            source_type=SourceType.ACCOUNT,
-        )
-        expected_url = f'https://example.com/{attachment.file_id}'
+    """ Response contains all attachment fields """
 
-        # act
-        response = api_client.get('/attachments')
+    # arrange
+    settings.FILE_SERVICE_URL = 'https://example.com'
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    attachment = create_test_attachment(
+        account=account,
+        file_id='file_1',
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    api_client.token_authenticate(user)
 
-        # assert
-        assert response.status_code == 200
-        assert response.data['count'] == 1
-        assert len(response.data['results']) == 1
-        assert response.data['results'][0]['file_id'] == attachment.file_id
-        assert response.data['results'][0]['access_type'] == AccessType.ACCOUNT
-        assert response.data['results'][0]['source_type'] == SourceType.ACCOUNT
-        assert response.data['results'][0]['url'] == expected_url
+    # act
+    response = api_client.get('/attachments')
 
-    def test_list__public_attachments__ok(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 1
+    assert response.data['next'] is None
+    assert response.data['previous'] is None
+    assert len(response.data['results']) == 1
+    data = response.data['results'][0]
+    assert data['id'] == attachment.id
+    assert data['file_id'] == 'file_1'
+    assert data['url'] == 'https://example.com/file_1'
+    assert data['access_type'] == AccessType.ACCOUNT
+    assert data['source_type'] == SourceType.ACCOUNT
 
-        attachment = create_test_attachment(
-            user.account,
-            file_id='file_public_123',
-            access_type=AccessType.PUBLIC,
-            source_type=SourceType.ACCOUNT,
-        )
 
-        # act
-        response = api_client.get('/attachments')
+def test_list__account_attachments__ok(api_client):
 
-        # assert
-        assert response.status_code == 200
-        assert response.data['count'] == 1
-        assert len(response.data['results']) == 1
-        assert response.data['results'][0]['file_id'] == attachment.file_id
-        assert response.data['results'][0]['access_type'] == AccessType.PUBLIC
+    """ Attachment with account access of the user account """
 
-    def test_list__restricted_with_permission__ok(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
-        workflow = create_test_workflow(user=user, tasks_count=1)
-        task = workflow.tasks.first()
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    attachment = create_test_attachment(
+        account=account,
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    api_client.token_authenticate(user)
 
-        attachment = create_test_attachment(
-            user.account,
-            file_id='file_restricted_123',
-            access_type=AccessType.RESTRICTED,
-            task=task,
-        )
-        att_ctype = ContentType.objects.get_for_model(attachment)
-        att_perm = Permission.objects.get(
-            content_type=att_ctype,
-            codename='access_attachment',
-        )
-        UserObjectPermission.objects.create(
-            user=user,
-            permission=att_perm,
-            content_type=att_ctype,
-            object_pk=str(attachment.pk),
-            source_type=PermissionSource.PERFORMER,
-            source_id=0,
-        )
+    # act
+    response = api_client.get('/attachments')
 
-        # act
-        response = api_client.get('/attachments')
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 1
+    assert response.data['results'][0]['id'] == attachment.id
 
-        # assert
-        assert response.status_code == 200
-        assert response.data['count'] >= 1
-        assert len(response.data['results']) >= 1
-        file_ids = [item['file_id'] for item in response.data['results']]
-        assert attachment.file_id in file_ids
 
-    def test_list__different_account__not_visible(self, api_client):
-        # arrange
-        account1 = create_test_account()
-        user1 = create_test_admin(account=account1)
+def test_list__public_attachments__ok(api_client):
 
-        account2 = create_test_account()
-        create_test_admin(account=account2, email='admin2@pneumatic.app')
+    """ Public attachment of another account """
 
-        attachment = create_test_attachment(
-            account2,
-            file_id='file_account2_123',
-            access_type=AccessType.ACCOUNT,
-            source_type=SourceType.ACCOUNT,
-        )
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    account_2 = create_test_account()
+    attachment = create_test_attachment(
+        account=account_2,
+        access_type=AccessType.PUBLIC,
+        source_type=SourceType.ACCOUNT,
+    )
+    api_client.token_authenticate(user)
 
-        api_client.token_authenticate(user1)
+    # act
+    response = api_client.get('/attachments')
 
-        # act
-        response = api_client.get('/attachments')
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 1
+    assert response.data['results'][0]['id'] == attachment.id
 
-        # assert
-        assert response.status_code == 200
-        file_ids = [item['file_id'] for item in response.data['results']]
-        assert attachment.file_id not in file_ids
 
-    def test_list__not_authenticated__unauthorized(self, api_client):
-        # arrange
-        # act
-        response = api_client.get('/attachments')
+def test_list__restricted_with_permission__ok(api_client):
 
-        # assert
-        assert response.status_code == 401
+    """ Restricted attachment with a user object permission """
 
-    def test_list__multiple_attachments__ok(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    attachment = create_test_attachment(
+        account=account,
+        access_type=AccessType.RESTRICTED,
+        source_type=SourceType.ACCOUNT,
+    )
+    ctype = ContentType.objects.get_for_model(Attachment)
+    permission = Permission.objects.get(
+        content_type=ctype,
+        codename='access_attachment',
+    )
+    UserObjectPermission.objects.create(
+        user=user,
+        permission=permission,
+        content_type=ctype,
+        object_pk=str(attachment.pk),
+        source_type=PermissionSource.PERFORMER,
+        source_id=0,
+    )
+    api_client.token_authenticate(user)
 
-        attachment1 = create_test_attachment(
-            user.account,
-            file_id='file_1',
-            access_type=AccessType.ACCOUNT,
-            source_type=SourceType.ACCOUNT,
-        )
-        attachment2 = create_test_attachment(
-            user.account,
-            file_id='file_2',
-            access_type=AccessType.PUBLIC,
-            source_type=SourceType.ACCOUNT,
-        )
+    # act
+    response = api_client.get('/attachments')
 
-        # act
-        response = api_client.get('/attachments')
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 1
+    assert response.data['results'][0]['id'] == attachment.id
 
-        # assert
-        assert response.status_code == 200
-        assert response.data['count'] >= 2
-        assert len(response.data['results']) >= 2
-        file_ids = [item['file_id'] for item in response.data['results']]
-        assert attachment1.file_id in file_ids
-        assert attachment2.file_id in file_ids
 
-    def test_list__soft_deleted__not_visible(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+def test_list__restricted_group_permission__ok(api_client):
 
-        attachment = create_test_attachment(
-            user.account,
-            file_id='file_deleted',
-            access_type=AccessType.ACCOUNT,
-            source_type=SourceType.ACCOUNT,
-        )
-        attachment.is_deleted = True
-        attachment.save()
+    """ Restricted attachment with a permission of the user group """
 
-        # act
-        response = api_client.get('/attachments')
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    group = create_test_group(account=account, users=[user])
+    attachment = create_test_attachment(
+        account=account,
+        access_type=AccessType.RESTRICTED,
+        source_type=SourceType.ACCOUNT,
+    )
+    ctype = ContentType.objects.get_for_model(Attachment)
+    permission = Permission.objects.get(
+        content_type=ctype,
+        codename='access_attachment',
+    )
+    GroupObjectPermission.objects.create(
+        group=group,
+        permission=permission,
+        content_type=ctype,
+        object_pk=str(attachment.pk),
+    )
+    api_client.token_authenticate(user)
 
-        # assert
-        assert response.status_code == 200
-        file_ids = [item['file_id'] for item in response.data['results']]
-        assert 'file_deleted' not in file_ids
+    # act
+    response = api_client.get('/attachments')
 
-    def test_list__pagination__ok(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 1
+    assert response.data['results'][0]['id'] == attachment.id
 
-        # Create 25 attachments
-        attachments = []
-        for i in range(25):
-            attachment = create_test_attachment(
-                user.account,
-                file_id=f'file_{i}',
-                access_type=AccessType.ACCOUNT,
-                source_type=SourceType.ACCOUNT,
-            )
-            attachments.append(attachment)
 
-        # act
-        response = api_client.get('/attachments?limit=10&offset=0')
+def test_list__multiple_attachments__ok(api_client):
 
-        # assert
-        assert response.status_code == 200
-        assert response.data['count'] == 25
-        assert len(response.data['results']) == 10
-        assert response.data['next'] is not None
-        assert response.data['previous'] is None
+    """ Attachments are ordered by id descending """
 
-    def test_list__pagination_second_page__ok(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    attachment_1 = create_test_attachment(
+        account=account,
+        file_id='file_1',
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    attachment_2 = create_test_attachment(
+        account=account,
+        file_id='file_2',
+        access_type=AccessType.PUBLIC,
+        source_type=SourceType.ACCOUNT,
+    )
+    api_client.token_authenticate(user)
 
-        # Create 25 attachments
-        for i in range(25):
-            create_test_attachment(
-                user.account,
-                file_id=f'file_{i}',
-                access_type=AccessType.ACCOUNT,
-                source_type=SourceType.ACCOUNT,
-            )
+    # act
+    response = api_client.get('/attachments')
 
-        # act
-        response = api_client.get('/attachments?limit=10&offset=10')
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 2
+    assert response.data['results'][0]['id'] == attachment_2.id
+    assert response.data['results'][1]['id'] == attachment_1.id
 
-        # assert
-        assert response.status_code == 200
-        assert response.data['count'] == 25
-        assert len(response.data['results']) == 10
-        assert response.data['next'] is not None
-        assert response.data['previous'] is not None
 
-    def test_list__pagination_last_page__ok(self, api_client):
-        # arrange
-        user = create_test_admin()
-        api_client.token_authenticate(user)
+def test_list__duplicate_file_id__ok(api_client):
 
-        # Create 25 attachments
-        for i in range(25):
-            create_test_attachment(
-                user.account,
-                file_id=f'file_{i}',
-                access_type=AccessType.ACCOUNT,
-                source_type=SourceType.ACCOUNT,
-            )
+    """ Attachments with the same file id are returned once """
 
-        # act
-        response = api_client.get('/attachments?limit=10&offset=20')
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    workflow = create_test_workflow(user=user, tasks_count=2)
+    create_test_attachment(
+        account=account,
+        file_id='file_1',
+        task=workflow.tasks.get(number=1),
+        access_type=AccessType.ACCOUNT,
+    )
+    attachment_2 = create_test_attachment(
+        account=account,
+        file_id='file_1',
+        task=workflow.tasks.get(number=2),
+        access_type=AccessType.ACCOUNT,
+    )
+    api_client.token_authenticate(user)
 
-        # assert
-        assert response.status_code == 200
-        assert response.data['count'] == 25
-        assert len(response.data['results']) == 5
-        assert response.data['next'] is None
-        assert response.data['previous'] is not None
+    # act
+    response = api_client.get('/attachments')
+
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 1
+    assert len(response.data['results']) == 1
+    assert response.data['results'][0]['id'] == attachment_2.id
+
+
+def test_list__pagination__ok(api_client):
+
+    """ Pagination with limit and offset """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    create_test_attachment(
+        account=account,
+        file_id='file_1',
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    attachment_2 = create_test_attachment(
+        account=account,
+        file_id='file_2',
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    attachment_3 = create_test_attachment(
+        account=account,
+        file_id='file_3',
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    create_test_attachment(
+        account=account,
+        file_id='file_4',
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.get('/attachments?limit=2&offset=1')
+
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 4
+    assert len(response.data['results']) == 2
+    assert response.data['results'][0]['id'] == attachment_3.id
+    assert response.data['results'][1]['id'] == attachment_2.id
+
+
+def test_list__offset_beyond_count__ok(api_client):
+
+    """ Offset is greater than the number of attachments """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    create_test_attachment(
+        account=account,
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.get('/attachments?offset=5')
+
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 1
+    assert response.data['results'] == []
+
+
+def test_list__empty__ok(api_client):
+
+    """ User has no accessible attachments """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.get('/attachments')
+
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 0
+    assert response.data['results'] == []
+
+
+def test_list__restricted_no_permission__ok(api_client):
+
+    """ Restricted attachment without permissions is hidden """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    create_test_attachment(
+        account=account,
+        access_type=AccessType.RESTRICTED,
+        source_type=SourceType.ACCOUNT,
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.get('/attachments')
+
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 0
+    assert response.data['results'] == []
+
+
+def test_list__different_account__not_visible(api_client):
+
+    """ Attachment with account access of another account is hidden """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    account_2 = create_test_account()
+    create_test_attachment(
+        account=account_2,
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.get('/attachments')
+
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 0
+    assert response.data['results'] == []
+
+
+def test_list__soft_deleted__not_visible(api_client):
+
+    """ Deleted attachment is hidden """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    attachment = create_test_attachment(
+        account=account,
+        access_type=AccessType.ACCOUNT,
+        source_type=SourceType.ACCOUNT,
+    )
+    attachment.is_deleted = True
+    attachment.save()
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.get('/attachments')
+
+    # assert
+    assert response.status_code == 200
+    assert response.data['count'] == 0
+    assert response.data['results'] == []
+
+
+def test_list__not_authenticated__unauthorized(api_client):
+
+    """ Request without a token """
+
+    # act
+    response = api_client.get('/attachments')
+
+    # assert
+    assert response.status_code == 401
+
+
+def test_list__negative_limit__validation_error(api_client):
+
+    """ Limit is negative """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.get('/attachments?limit=-1')
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == (
+        'Ensure this value is greater than or equal to 0.'
+    )
+    assert response.data['details']['name'] == 'limit'
+
+
+def test_list__limit_above_max__validation_error(api_client):
+
+    """ Limit is greater than the maximum """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.get('/attachments?limit=1001')
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == (
+        'Ensure this value is less than or equal to 1000.'
+    )
+    assert response.data['details']['name'] == 'limit'
+
+
+def test_list__negative_offset__validation_error(api_client):
+
+    """ Offset is negative """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_admin(account=account)
+    api_client.token_authenticate(user)
+
+    # act
+    response = api_client.get('/attachments?offset=-1')
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['code'] == ErrorCode.VALIDATION_ERROR
+    assert response.data['message'] == (
+        'Ensure this value is greater than or equal to 0.'
+    )
+    assert response.data['details']['name'] == 'offset'
