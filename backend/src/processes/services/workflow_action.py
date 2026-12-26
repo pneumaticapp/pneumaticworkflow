@@ -464,9 +464,6 @@ class WorkflowActionService:
             task.status = TaskStatus.PENDING
             task.save(update_fields=['status'])
             self._start_prev_tasks(task)
-            # No parent is restarted or set pending: their other branch
-            # is in progress, a pending task would be started
-            # by the next tasks
             if not self._get_parent_tasks(task).exclude(
                 status__in=(TaskStatus.COMPLETED, TaskStatus.SKIPPED),
             ).exists():
