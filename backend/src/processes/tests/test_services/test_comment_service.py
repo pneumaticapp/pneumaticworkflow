@@ -221,7 +221,7 @@ def test_create__notified_users__ok(mocker, status):
     )
     mocker.patch(
         'src.processes.services.events.transaction.on_commit',
-        side_effect=lambda f: f(),
+        side_effect=lambda f, **kwargs: f(),
     )
     send_comment_notification_mock = mocker.patch(
         'src.processes.services.events.'
@@ -355,7 +355,7 @@ def test_create_mentioned_users__ok(mocker):
     )
     mocker.patch(
         'src.processes.services.events.transaction.on_commit',
-        side_effect=lambda f: f(),
+        side_effect=lambda f, **kwargs: f(),
     )
     send_comment_notification_mock = mocker.patch(
         'src.processes.services.events.'

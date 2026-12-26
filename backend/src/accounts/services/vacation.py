@@ -306,7 +306,7 @@ class VacationDelegationService:
         """Apply the "skip for starter" rule to delegated tasks
         whose workflow starter is a member of the substitute group.
         The delegation adds performers after the task start,
-        so the check in WorkflowActionService.start_task
+        so the check in WorkflowActionService._resolve_start_action
         does not see them.
 
         task_ids must contain only active or delayed tasks,

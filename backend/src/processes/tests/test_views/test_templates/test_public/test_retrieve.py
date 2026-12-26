@@ -633,7 +633,6 @@ class TestRetrievePublicTemplate:
         get_token_mock.assert_called_once()
         get_template_mock.assert_called_once_with(token)
 
-
     def test_retrieve__kickoff_field_rulesets__ok(
         self,
         api_client,

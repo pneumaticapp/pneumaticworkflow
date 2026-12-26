@@ -4,6 +4,7 @@ from rest_framework import status
 from src.authentication.enums import AuthTokenType
 from src.authentication.services.guest_auth import GuestJWTAuthService
 from src.processes.enums import (
+    ConditionAction,
     FieldRuleOperator,
     FieldRuleType,
     FieldSetRuleOperator,
@@ -12,7 +13,15 @@ from src.processes.enums import (
     OwnerRole,
     OwnerType,
     PerformerType,
+    PredicateOperator,
+    PredicateType,
     TaskStatus,
+    WorkflowStatus,
+)
+from src.processes.models.workflows.conditions import (
+    Condition,
+    Predicate,
+    Rule,
 )
 from src.processes.models.workflows.fields import (
     FieldRuleGroupAnd,
@@ -99,6 +108,116 @@ def test_complete__next_task_require_all_and_skip_for_starter__ok(
     task_2.refresh_from_db()
     assert task_1.status == TaskStatus.COMPLETED
     assert task_2.status == TaskStatus.ACTIVE
+
+
+def test_complete__after_revert_with_skip_on_return_branch__workflow_stuck(
+    api_client,
+):
+
+    """
+             task_1
+             /    \\
+        task_2    task_3   (complete after the return)
+   (skip on return) |
+             \\    /
+             task_4        (returned, starts when task_2
+                            and task_3 are "completed")
+
+    Expected behavior, not a bug: the return from task_4 starts task_3
+    and leaves task_2 skipped. Skipped task_2 does not meet
+    the "completed" start condition of task_4, so after task_3
+    is completed the workflow is running without active tasks.
+
+    For task_4 to start in this scenario, its start condition
+    must be: task_2 is "completed or skipped".
+
+    task_2 cannot be left pending instead of skipped: its own start
+    condition is passed (task_1 is completed), so the first check
+    of the pending tasks would start it. task_2 would be active together
+    with task_3, which is not allowed because of its "skip on return"
+    """
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(
+        user=owner,
+        tasks_count=4,
+        active_task_number=4,
+    )
+    task_1 = workflow.tasks.get(number=1)
+    task_2 = workflow.tasks.get(number=2)
+    task_3 = workflow.tasks.get(number=3)
+    task_4 = workflow.tasks.get(number=4)
+    task_2.skip_on_return = True
+    task_2.save(update_fields=['skip_on_return'])
+
+    # Task 3 starts after task 1
+    task_3.conditions.all().delete()
+    task_3.parents = [task_1.api_name]
+    task_3.save(update_fields=['parents'])
+    condition_3 = Condition.objects.create(
+        task=task_3,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_3 = Rule.objects.create(condition=condition_3)
+    Predicate.objects.create(
+        rule=rule_3,
+        operator=PredicateOperator.COMPLETED,
+        field_type=PredicateType.TASK,
+        field=task_1.api_name,
+        value=None,
+    )
+
+    # Task 4 starts after tasks 2 and 3 are completed (not skipped)
+    task_4.conditions.all().delete()
+    task_4.parents = [task_2.api_name, task_3.api_name]
+    task_4.save(update_fields=['parents'])
+    condition_4 = Condition.objects.create(
+        task=task_4,
+        action=ConditionAction.START_TASK,
+        order=0,
+    )
+    rule_4 = Rule.objects.create(condition=condition_4)
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED,
+        field_type=PredicateType.TASK,
+        field=task_2.api_name,
+        value=None,
+    )
+    Predicate.objects.create(
+        rule=rule_4,
+        operator=PredicateOperator.COMPLETED,
+        field_type=PredicateType.TASK,
+        field=task_3.api_name,
+        value=None,
+    )
+
+    api_client.token_authenticate(owner)
+
+    # Task 4 is returned: task 3 is active again
+    response_revert = api_client.post(
+        f'/v2/tasks/{task_4.id}/revert',
+        data={'comment': 'text_comment'},
+    )
+
+    # act
+    response = api_client.post(f'/v2/tasks/{task_3.id}/complete')
+
+    # assert
+    assert response_revert.status_code == 204
+    assert response.status_code == 200
+    workflow.refresh_from_db()
+    assert workflow.status == WorkflowStatus.RUNNING
+    task_1.refresh_from_db()
+    assert task_1.status == TaskStatus.COMPLETED
+    task_2.refresh_from_db()
+    assert task_2.status == TaskStatus.SKIPPED
+    task_3.refresh_from_db()
+    assert task_3.status == TaskStatus.COMPLETED
+    task_4.refresh_from_db()
+    assert task_4.status == TaskStatus.PENDING
 
 
 def test_complete__response_body__ok(
