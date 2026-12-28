@@ -438,17 +438,16 @@ class FieldRuleCheckService:
                 message=ruleset.message or MSG_PW_0096,
             )
 
-    def apply_rulesets(
+    def apply_show_rules(
         self,
         rulesets: Iterable[FieldRuleSet],
         fields_by_api_name: Dict[str, TaskField],
     ):
 
-        """ Show rulesets go first: a field stays visible while at least
-            one of its show rulesets passes, and validators skip hidden
-            fields. """
+        """ Evaluate only Show rulesets and update is_hidden.
+            Use in cascade loops where validators must wait
+            until visibility has stabilized. """
 
-        rulesets = list(rulesets)
         has_show_rules = False
         is_hidden = True
         for ruleset in rulesets:
@@ -462,8 +461,32 @@ class FieldRuleCheckService:
                 is_hidden = False
         if has_show_rules:
             self.field.is_hidden = is_hidden
+
+    def apply_validators(
+        self,
+        rulesets: Iterable[FieldRuleSet],
+        fields_by_api_name: Dict[str, TaskField],
+    ):
+
+        """ Run validator rulesets on a visible field.
+            Call after the Show cascade has stabilized. """
+
         if self.field.is_hidden:
             return
         for ruleset in rulesets:
             if ruleset.type_validator:
                 self._apply_validator(ruleset, fields_by_api_name)
+
+    def apply_rulesets(
+        self,
+        rulesets: Iterable[FieldRuleSet],
+        fields_by_api_name: Dict[str, TaskField],
+    ):
+
+        """ Show rulesets go first: a field stays visible while at least
+            one of its show rulesets passes, and validators skip hidden
+            fields. """
+
+        rulesets = list(rulesets)
+        self.apply_show_rules(rulesets, fields_by_api_name)
+        self.apply_validators(rulesets, fields_by_api_name)
