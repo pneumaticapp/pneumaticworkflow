@@ -21,7 +21,11 @@ from src.processes.models.templates.fieldset import (
     FieldSetTemplateRuleGroupOr,
     FieldSetTemplateRuleSet,
 )
-from src.processes.messages.fieldset import MSG_FS_0022, MSG_FS_0023
+from src.processes.messages.fieldset import (
+    MSG_FS_0015,
+    MSG_FS_0022,
+    MSG_FS_0023,
+)
 from src.processes.messages.template import (
     MSG_PT_0079,
     MSG_PT_0081,
@@ -2051,3 +2055,178 @@ def test_partial_update__delete_sum_fields_no_rulesets__ok(
     # assert
     assert response.status_code == 200
     assert fieldset.rulesets.count() == 0
+
+
+def test_partial_update__sum_rule_clear_fields__validation_error(
+    api_client,
+):
+
+    """Regression: explicitly clearing sum-rule fields with
+    'fields: []' must return 400, not silently keep old fields."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    fieldset = create_test_shared_fieldset(account=account)
+    field_num = FieldTemplate.objects.create(
+        name='Amount',
+        type=FieldType.NUMBER,
+        fieldset=fieldset,
+        order=1,
+        api_name='amount-1',
+        account=account,
+    )
+    ruleset = FieldSetTemplateRuleSet.objects.create(
+        fieldset=fieldset,
+        account=account,
+        api_name='sum-1',
+        message='Sum must be 10',
+    )
+    ruleset.fields.set([field_num])
+    group_or = FieldSetTemplateRuleGroupOr.objects.create(
+        ruleset=ruleset,
+        account=account,
+        api_name='gor-1',
+    )
+    FieldSetTemplateRuleGroupAnd.objects.create(
+        group_or=group_or,
+        account=account,
+        api_name='gand-1',
+        operator=FieldSetRuleOperator.SUM_EQUAL,
+        value='10',
+    )
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.patch(
+        f'/fieldsets/{fieldset.id}',
+        data={
+            'rulesets': [
+                {
+                    'api_name': 'sum-1',
+                    'fields': [],
+                    'groups_or': [
+                        {
+                            'api_name': 'gor-1',
+                            'groups_and': [
+                                {
+                                    'api_name': 'gand-1',
+                                    'operator': (
+                                        FieldSetRuleOperator
+                                        .SUM_EQUAL
+                                    ),
+                                    'value': '10',
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0022
+
+
+def test_partial_update__cross_field_dup_ruleset_api_name__error(
+    api_client,
+):
+
+    """Regression: same ruleset api_name on different fields
+    must return 400."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    fieldset = create_test_shared_fieldset(account=account)
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.patch(
+        f'/fieldsets/{fieldset.id}',
+        data={
+            'fields': [
+                {
+                    'name': 'Field 1',
+                    'type': FieldType.STRING,
+                    'order': 1,
+                    'api_name': 'f-1',
+                    'rulesets': [
+                        {
+                            'api_name': 'dup-rule',
+                            'name': 'Rule 1',
+                            'type': FieldRuleType.VALIDATOR,
+                            'message': 'Invalid',
+                            'groups_or': [],
+                        },
+                    ],
+                },
+                {
+                    'name': 'Field 2',
+                    'type': FieldType.STRING,
+                    'order': 2,
+                    'api_name': 'f-2',
+                    'rulesets': [
+                        {
+                            'api_name': 'dup-rule',
+                            'name': 'Rule 2',
+                            'type': FieldRuleType.VALIDATOR,
+                            'message': 'Invalid',
+                            'groups_or': [],
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0023(
+        api_name='dup-rule',
+    )
+
+
+def test_partial_update__duplicate_field_api_name__validation_error(
+    api_client,
+):
+
+    """Regression: PATCH with two fields sharing the same
+    api_name must return 400."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    fieldset = create_test_shared_fieldset(account=account)
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.patch(
+        f'/fieldsets/{fieldset.id}',
+        data={
+            'fields': [
+                {
+                    'name': 'Field A',
+                    'type': FieldType.STRING,
+                    'order': 1,
+                    'api_name': 'dup-f',
+                },
+                {
+                    'name': 'Field B',
+                    'type': FieldType.NUMBER,
+                    'order': 2,
+                    'api_name': 'dup-f',
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0015(
+        name='Kickoff',
+        field_name='Field B',
+        api_name='dup-f',
+    )

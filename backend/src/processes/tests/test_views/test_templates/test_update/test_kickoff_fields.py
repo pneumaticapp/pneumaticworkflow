@@ -272,7 +272,7 @@ class TestUpdateKickoffFields:
         assert len(data['kickoff']['fields']) == 0
         assert not FieldTemplate.objects.filter(id=field.id).exists()
 
-    def test_update__fields_with_equal_api_names__save_last(
+    def test_update__fields_with_equal_api_names__validation_error(
         self,
         mocker,
         api_client,
@@ -288,7 +288,7 @@ class TestUpdateKickoffFields:
             tasks_count=1,
         )
         task = template.tasks.first()
-        field = FieldTemplate.objects.create(
+        FieldTemplate.objects.create(
             name='Name',
             type=FieldType.STRING,
             kickoff=template.kickoff_instance,
@@ -322,7 +322,6 @@ class TestUpdateKickoffFields:
                     'fields': [
                         {
                             'name': 'New name',
-                            'description': field.description,
                             'type': FieldType.STRING,
                             'is_required': True,
                             'order': 1,
@@ -352,12 +351,13 @@ class TestUpdateKickoffFields:
         )
 
         # assert
-        assert response.status_code == 200
-        assert len(response.data['kickoff']['fields']) == 1
-        field_data = response.data['kickoff']['fields'][0]
-        assert field_data['api_name'] == field.api_name
-        assert field_data['type'] == FieldType.TEXT
-        assert field_data['order'] == 2
+        assert response.status_code == 400
+        message = messages.MSG_PT_0050(
+            name='Kickoff',
+            field_name=field_name,
+            api_name=field_api_name,
+        )
+        assert response.data['message'] == message
 
     @pytest.mark.parametrize(
         'field_type', FieldType.TYPES_WITH_SELECTIONS,
@@ -977,3 +977,79 @@ def test_update__kickoff_field_non_selection_type_no_selections_no_dataset__ok(
     assert 'dataset' not in response_field
     assert 'selections' not in response_field
     template_updated_mock.assert_called_once_with(template=template)
+
+
+def test_update__kickoff_duplicate_field_api_name__validation_error(
+    mocker,
+    api_client,
+):
+
+    """Regression: two kickoff fields with the same
+    api_name must return 400, not silently overwrite."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    api_client.token_authenticate(user)
+    template = create_test_template(
+        user=user, tasks_count=1,
+    )
+    task = template.tasks.first()
+    kickoff = template.kickoff_instance
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService'
+        '.template_updated',
+    )
+
+    # act
+    response = api_client.put(
+        path=f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'name': template.name,
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {
+                'id': kickoff.id,
+                'fields': [
+                    {
+                        'name': 'Field A',
+                        'type': FieldType.TEXT,
+                        'order': 1,
+                        'api_name': 'dup-k',
+                    },
+                    {
+                        'name': 'Field B',
+                        'type': FieldType.NUMBER,
+                        'order': 2,
+                        'api_name': 'dup-k',
+                    },
+                ],
+            },
+            'tasks': [
+                {
+                    'id': task.id,
+                    'number': task.number,
+                    'name': task.name,
+                    'api_name': task.api_name,
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert 'dup-k' in str(response.data['message'])

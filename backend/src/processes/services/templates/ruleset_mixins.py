@@ -60,10 +60,7 @@ class TemplateRulesetsMixin:
                     auth_type=self.auth_type,
                     instance=existing_rulesets[ruleset_api_name],
                 )
-                update_data = dict(ruleset_data)
-                if not update_data.get('fields'):
-                    update_data.pop('fields', None)
-                service.partial_update(**update_data)
+                service.partial_update(**dict(ruleset_data))
                 ruleset_api_names.add(ruleset_api_name)
             else:
                 ruleset = self.create_ruleset(ruleset_data)

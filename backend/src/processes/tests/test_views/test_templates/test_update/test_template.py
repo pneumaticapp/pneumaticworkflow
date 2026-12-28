@@ -2907,3 +2907,79 @@ def test_update__wf_name_template_with_fieldset_field__ok(
     # assert
     assert response.status_code == 200
     assert response.data['wf_name_template'] == wf_name_template
+
+
+def test_update__task_duplicate_field_api_name__validation_error(
+    mocker,
+    api_client,
+):
+
+    """Regression: two task output fields with the same
+    api_name must return 400, not silently overwrite."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    api_client.token_authenticate(user)
+    template = create_test_template(
+        user=user, tasks_count=1,
+    )
+    task = template.tasks.first()
+    kickoff = template.kickoff_instance
+    mocker.patch(
+        'src.processes.services.templates.'
+        'integrations.TemplateIntegrationsService'
+        '.template_updated',
+    )
+
+    # act
+    response = api_client.put(
+        path=f'/templates/{template.id}',
+        data={
+            'id': template.id,
+            'name': template.name,
+            'is_active': True,
+            'owners': [
+                {
+                    'type': OwnerType.USER,
+                    'source_id': user.id,
+                    'role': OwnerRole.OWNER,
+                },
+            ],
+            'kickoff': {
+                'id': kickoff.id,
+            },
+            'tasks': [
+                {
+                    'id': task.id,
+                    'number': task.number,
+                    'name': task.name,
+                    'api_name': task.api_name,
+                    'raw_performers': [
+                        {
+                            'type': PerformerType.USER,
+                            'source_id': user.id,
+                        },
+                    ],
+                    'fields': [
+                        {
+                            'name': 'Field 1',
+                            'type': FieldType.TEXT,
+                            'order': 1,
+                            'api_name': 'dup-f',
+                        },
+                        {
+                            'name': 'Field 2',
+                            'type': FieldType.NUMBER,
+                            'order': 2,
+                            'api_name': 'dup-f',
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 400
+    assert 'dup-f' in str(response.data['message'])

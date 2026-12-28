@@ -7,6 +7,7 @@ from src.generics.mixins.serializers import (
     AdditionalValidationMixin,
     CustomValidationErrorMixin,
 )
+from src.processes.messages.template import MSG_PT_0050
 from src.processes.models.templates.kickoff import Kickoff
 from src.processes.serializers.templates.field import (
     FieldTemplateListSerializer,
@@ -57,6 +58,30 @@ class KickoffSerializer(
         if instance is None:
             return {'fields': [], 'fieldsets': []}
         return super().to_representation(instance)
+
+    def additional_validate_fields(
+        self,
+        value,
+        data,
+        **kwargs,
+    ):
+        if not value:
+            return
+        seen = set()
+        for field_data in value:
+            api_name = field_data.get('api_name')
+            if api_name:
+                if api_name in seen:
+                    self.raise_validation_error(
+                        message=MSG_PT_0050(
+                            name='Kickoff',
+                            field_name=field_data.get(
+                                'name',
+                            ),
+                            api_name=api_name,
+                        ),
+                    )
+                seen.add(api_name)
 
     def create(self, validated_data: Dict[str, Any]):
         self.additional_validate(validated_data)

@@ -12,6 +12,8 @@ from src.processes.enums import FieldSetLayout, LabelPosition
 from src.processes.messages.fieldset import (
     MSG_FS_0015,
     MSG_FS_0016,
+    MSG_FS_0022,
+    MSG_FS_0023,
 )
 from src.processes.models.templates.fields import (
     FieldTemplate,
@@ -189,8 +191,9 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
     def _validate_rulesets(self):
         for ruleset in list(self.instance.rulesets.all()):
             if not ruleset.fields.exists():
-                ruleset.delete()
-                continue
+                raise FieldsetTemplateServiceException(
+                    message=MSG_FS_0022,
+                )
             service = FieldsetTemplateRuleSetService(
                 user=self.user,
                 is_superuser=self.is_superuser,
@@ -198,8 +201,16 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
                 instance=ruleset,
             )
             service.validate()
+        seen_api_names = set()
         for field in self.instance.fields.all():
             for ruleset in field.rulesets.all():
+                if ruleset.api_name in seen_api_names:
+                    raise FieldsetTemplateServiceException(
+                        message=MSG_FS_0023(
+                            api_name=ruleset.api_name,
+                        ),
+                    )
+                seen_api_names.add(ruleset.api_name)
                 service = FieldTemplateRuleSetService(
                     user=self.user,
                     is_superuser=self.is_superuser,
@@ -207,6 +218,15 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
                     instance=ruleset,
                 )
                 service.validate()
+
+    def _cleanup_orphaned_rulesets(self):
+        for ruleset in list(self.instance.rulesets.all()):
+            if not ruleset.fields.exists():
+                ruleset.delete()
+        with contextlib.suppress(AttributeError, KeyError):
+            del self.instance._prefetched_objects_cache[
+                'rulesets'
+            ]
 
     def _get_step_name(self) -> str:
         if self.instance.kickoff_id:
@@ -219,6 +239,20 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
         self,
         fields_data: List[Dict],
     ):
+        seen_api_names = set()
+        for fd in fields_data:
+            api_name = fd.get('api_name')
+            if api_name:
+                if api_name in seen_api_names:
+                    raise_validation_error(
+                        api_name=api_name,
+                        message=MSG_FS_0015(
+                            name=self._get_step_name(),
+                            field_name=fd.get('name'),
+                            api_name=api_name,
+                        ),
+                    )
+                seen_api_names.add(api_name)
         for field_data in fields_data:
             field_data_dict = dict(field_data)
             field_data_dict.pop('id', None)
@@ -244,6 +278,9 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
                 if (
                     'processes_fieldtemplate'
                     '_template_api_name_unique'
+                    in ex_str
+                    or 'processes_fieldtemplate'
+                    '_shared_api_name_unique'
                     in ex_str
                 ):
                     api_name = field_data_dict.get(
@@ -294,6 +331,20 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
     ):
         """ All fieldset fields will be updated """
 
+        seen_api_names = set()
+        for fd in fields_data:
+            api_name = fd.get('api_name')
+            if api_name:
+                if api_name in seen_api_names:
+                    raise_validation_error(
+                        api_name=api_name,
+                        message=MSG_FS_0015(
+                            name=self._get_step_name(),
+                            field_name=fd.get('name'),
+                            api_name=api_name,
+                        ),
+                    )
+                seen_api_names.add(api_name)
         existing_fields = {
             field.api_name: field
             for field in self.instance.fields.all()
@@ -351,6 +402,11 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
                 self._update_fields(fields_data=fields_data)
             if rulesets_data is not None:
                 self.update_rulesets(rulesets_data=rulesets_data)
+            if (
+                fields_data is not None
+                and rulesets_data is None
+            ):
+                self._cleanup_orphaned_rulesets()
             self._validate_rulesets()
             AuditEventService.fieldset_updated(
                 user=self.user,
