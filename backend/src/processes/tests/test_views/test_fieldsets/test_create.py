@@ -986,6 +986,64 @@ def test_create__show_nonexistent_field__validation_error(api_client):
     assert not FieldsetTemplate.objects.filter(account=account).exists()
 
 
+def test_create__show_forward_field_reference__ok(api_client):
+
+    """Regression: a Show rule on field-1 referencing field-2 (which
+    appears later in the payload) must succeed because validation
+    runs after all fields are created."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Forward Reference Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'name': 'Show when f-2 = yes',
+                        'type': FieldRuleType.SHOW,
+                        'groups_or': [
+                            {
+                                'groups_and': [
+                                    {
+                                        'field': 'f-2',
+                                        'operator': (
+                                            FieldRuleOperator.EQUAL
+                                        ),
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            {
+                'name': 'Field 2',
+                'type': FieldType.STRING,
+                'order': 2,
+                'api_name': 'f-2',
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 201
+    fieldset = FieldsetTemplate.objects.get(account=account)
+    assert fieldset.fields.count() == 2
+    field_1 = fieldset.fields.get(api_name='f-1')
+    assert field_1.rulesets.count() == 1
+
+
 def test_create__duplicate_field_ruleset_api_name__validation_error(
     api_client,
 ):

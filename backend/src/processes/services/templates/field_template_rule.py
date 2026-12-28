@@ -81,6 +81,7 @@ class FieldTemplateRuleSetService(RuleGroupsSyncMixin, BaseModelService):
     def _validate(
         self,
         group_and: FieldTemplateRuleGroupAnd,
+        allow_missing_source: bool = False,
     ):
         if group_and.field:
             if (
@@ -92,6 +93,8 @@ class FieldTemplateRuleSetService(RuleGroupsSyncMixin, BaseModelService):
                 )
             source_field = self._get_source_field(group_and.field)
             if source_field is None:
+                if allow_missing_source:
+                    return
                 raise FieldTemplateRuleSetServiceException(
                     message=MSG_PT_0081(field=group_and.field),
                 )
@@ -134,7 +137,10 @@ class FieldTemplateRuleSetService(RuleGroupsSyncMixin, BaseModelService):
         group_and = FieldTemplateRuleGroupAnd.objects.create(
             **create_kwargs,
         )
-        self._validate(group_and=group_and)
+        self._validate(
+            group_and=group_and,
+            allow_missing_source=True,
+        )
         return group_and
 
     def _update_group_and(
