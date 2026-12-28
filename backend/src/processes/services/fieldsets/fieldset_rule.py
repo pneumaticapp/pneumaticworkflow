@@ -17,6 +17,7 @@ from src.processes.models.templates.fieldset import (
     FieldSetTemplateRuleGroupOr,
     FieldSetTemplateRuleSet,
 )
+from src.processes.messages.fieldset import MSG_FS_0022
 from src.processes.services.exceptions import (
     FieldsetTemplateRuleServiceException,
     FieldsetTemplateRuleSumMaxFieldsNotNumber,
@@ -85,7 +86,13 @@ class FieldsetTemplateRuleSetService(RuleGroupsSyncMixin, BaseModelService):
         except (ValueError, TypeError, DecimalException) as ex:
             raise FieldsetTemplateRuleSumMaxInvalidValue from ex
 
-        if self.instance.fields.exclude(type=FieldType.NUMBER).exists():
+        if not self.instance.fields.exists():
+            raise FieldsetTemplateRuleServiceException(
+                message=MSG_FS_0022,
+            )
+        if self.instance.fields.exclude(
+            type=FieldType.NUMBER,
+        ).exists():
             raise FieldsetTemplateRuleSumMaxFieldsNotNumber
         return result
 

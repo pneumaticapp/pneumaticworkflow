@@ -127,7 +127,7 @@ class FieldSetTemplateRuleSetSerializer(
         ),
     )
     fields = RelatedApiNameListField(
-        default=list,
+        required=False,
         example=['amount'],
         help_text='`api_name` list of fields included in the sum.',
     )

@@ -8,11 +8,14 @@ from .base import Resolver
 
 class CheckboxResolver(Resolver):
     def _prepare_args(self):
-        field = TaskField.objects.get(
+        self._field = TaskField.objects.get(
             workflow_id=self._workflow_id,
             api_name=self._predicate.field,
         )
-        self.field_value = field.value.split(',') if field.value else []
+        self.field_value = (
+            self._field.value.split(',')
+            if self._field.value else []
+        )
         if self._predicate.operator in {
             PredicateOperator.EQUAL,
             PredicateOperator.NOT_EQUAL,

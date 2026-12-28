@@ -20,8 +20,8 @@ class DateResolver(Resolver):
 
     def _prepare_args(self):
         self.predicate_value = self._get_date(self._predicate.value)
-        field = TaskField.objects.get(
+        self._field = TaskField.objects.get(
             workflow_id=self._workflow_id,
             api_name=self._predicate.field,
         )
-        self.field_value = self._get_date(field.value)
+        self.field_value = self._get_date(self._field.value)

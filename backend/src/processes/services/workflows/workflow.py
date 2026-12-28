@@ -250,16 +250,37 @@ class WorkflowService(
         for ruleset in rulesets:
             rules_by_field.setdefault(ruleset.field_id, []).append(ruleset)
         fields_to_update = []
+        changed = True
+        while changed:
+            changed = False
+            for field_rules in rules_by_field.values():
+                field = fields_by_api_name[
+                    field_rules[0].field.api_name
+                ]
+                was_hidden = field.is_hidden
+                service = FieldRuleCheckService(
+                    field, user.timezone,
+                )
+                service.apply_show_rules(
+                    field_rules,
+                    fields_by_api_name=fields_by_api_name,
+                )
+                if field.is_hidden != was_hidden:
+                    changed = True
+                    if field not in fields_to_update:
+                        fields_to_update.append(field)
+
         for field_rules in rules_by_field.values():
-            field = fields_by_api_name[field_rules[0].field.api_name]
-            was_hidden = field.is_hidden
-            service = FieldRuleCheckService(field, user.timezone)
-            service.apply_rulesets(
+            field = fields_by_api_name[
+                field_rules[0].field.api_name
+            ]
+            service = FieldRuleCheckService(
+                field, user.timezone,
+            )
+            service.apply_validators(
                 field_rules,
                 fields_by_api_name=fields_by_api_name,
             )
-            if field.is_hidden != was_hidden:
-                fields_to_update.append(field)
 
         fields_with_show = {
             field_id

@@ -4720,3 +4720,265 @@ def test_check_kickoff_completed__return_true():
 
     # assert
     assert result is True
+
+
+# region hidden field
+
+
+def test_check__string__hidden_field__equal__false():
+
+    """Hidden field value must not satisfy any predicate."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    first_task = workflow.tasks.first()
+    second_task = workflow.tasks.last()
+    field = TaskField.objects.create(
+        name='Secret',
+        api_name='secret-1',
+        task=first_task,
+        type=FieldType.STRING,
+        value='SKIPME',
+        is_hidden=True,
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='SKIPME',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert result is False
+
+
+def test_check__string__visible_field__equal__true():
+
+    """Visible field with matching value satisfies predicate (control)."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    first_task = workflow.tasks.first()
+    second_task = workflow.tasks.last()
+    field = TaskField.objects.create(
+        name='Secret',
+        api_name='secret-1',
+        task=first_task,
+        type=FieldType.STRING,
+        value='SKIPME',
+        is_hidden=False,
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='SKIPME',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert result is True
+
+
+def test_check__string__hidden_field__not_equal__false():
+
+    """Hidden field must not satisfy not_equal (no false-positive)."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    first_task = workflow.tasks.first()
+    second_task = workflow.tasks.last()
+    field = TaskField.objects.create(
+        name='Secret',
+        api_name='secret-1',
+        task=first_task,
+        type=FieldType.STRING,
+        value='something',
+        is_hidden=True,
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.NOT_EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='other',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert result is False
+
+
+def test_check__dropdown__hidden_field__equal__false():
+
+    """Hidden dropdown field must not satisfy equal predicate."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    first_task = workflow.tasks.first()
+    second_task = workflow.tasks.last()
+    field = TaskField.objects.create(
+        name='Status',
+        api_name='status-1',
+        task=first_task,
+        type=FieldType.DROPDOWN,
+        value='approved',
+        is_hidden=True,
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='approved',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert result is False
+
+
+def test_check__number__hidden_field__equal__false():
+
+    """Hidden number field must not satisfy equal predicate."""
+
+    # arrange
+    owner = create_test_owner()
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    first_task = workflow.tasks.first()
+    second_task = workflow.tasks.last()
+    field = TaskField.objects.create(
+        name='Amount',
+        api_name='amount-1',
+        task=first_task,
+        type=FieldType.NUMBER,
+        value='100',
+        is_hidden=True,
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=field.type,
+        field=field.api_name,
+        value='100',
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert result is False
+
+
+def test_check__user__hidden_field__equal__false():
+
+    """Hidden user field must not satisfy equal predicate."""
+
+    # arrange
+    owner = create_test_owner()
+    not_admin = create_test_not_admin(owner.account)
+    workflow = create_test_workflow(user=owner, tasks_count=2)
+    first_task = workflow.tasks.first()
+    second_task = workflow.tasks.last()
+    field = TaskField.objects.create(
+        name='Assignee',
+        api_name='assignee-1',
+        task=first_task,
+        type=FieldType.USER,
+        user_id=not_admin.id,
+        is_hidden=True,
+        workflow=workflow,
+        account=owner.account,
+    )
+    condition = Condition.objects.create(
+        task=second_task,
+        action=ConditionAction.SKIP_TASK,
+        order=1,
+    )
+    rule = Rule.objects.create(condition=condition)
+    Predicate.objects.create(
+        rule=rule,
+        operator=PredicateOperator.EQUAL,
+        field_type=PredicateType.USER,
+        field=field.api_name,
+        value=str(not_admin.id),
+    )
+
+    # act
+    result = ConditionCheckService.check(
+        condition=condition,
+        workflow_id=workflow.id,
+    )
+
+    # assert
+    assert result is False

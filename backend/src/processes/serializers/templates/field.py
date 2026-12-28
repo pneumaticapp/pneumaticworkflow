@@ -5,6 +5,7 @@ from rest_framework.serializers import (
     IntegerField,
     ModelSerializer,
     SerializerMethodField,
+    ValidationError,
 )
 
 from src.generics.fields import (
@@ -19,6 +20,7 @@ from src.generics.mixins.serializers import (
     CustomValidationErrorMixin,
 )
 from src.processes.enums import FieldType
+from src.processes.messages.fieldset import MSG_FS_0023
 from src.processes.messages.template import (
     MSG_PT_0005,
     MSG_PT_0006,
@@ -203,6 +205,18 @@ class FieldTemplateSerializer(
             '`validator` checks its value.'
         ),
     )
+
+    def validate_rulesets(self, value):
+        seen = set()
+        for ruleset_data in value:
+            api_name = ruleset_data.get('api_name')
+            if api_name:
+                if api_name in seen:
+                    raise ValidationError(
+                        MSG_FS_0023(api_name=api_name),
+                    )
+                seen.add(api_name)
+        return value
 
     def additional_validate(self, data: Dict[str, Any]):
         super().additional_validate(data)

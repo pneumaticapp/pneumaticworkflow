@@ -5,8 +5,10 @@ from .base import Resolver
 
 class FileResolver(Resolver):
     def _prepare_args(self):
-        field = TaskField.objects.get(
+        self._field = TaskField.objects.get(
             workflow_id=self._workflow_id,
             api_name=self._predicate.field,
         )
-        self.field_value = field.storage_attachments.exists() or None
+        self.field_value = (
+            self._field.storage_attachments.exists() or None
+        )

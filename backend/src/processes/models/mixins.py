@@ -127,7 +127,12 @@ class WorkflowMixin(models.Model):
             {field.api_name: str} """
 
         fields = self.get_kickoff_output_fields()
-        return {field.api_name: field.markdown_value for field in fields}
+        return {
+            field.api_name: (
+                '' if field.is_hidden else field.markdown_value
+            )
+            for field in fields
+        }
 
     def get_fields_markdown_values(
         self,
@@ -137,14 +142,21 @@ class WorkflowMixin(models.Model):
     ) -> Dict[str, str]:
 
         """ Returns fields markdown representations mapped by field api_name
-            {field.api_name: str} """
+            {field.api_name: str}
+            Hidden fields return empty string so that template
+            variables are replaced with blank, not leaked. """
 
         fields = self.get_fields(
             tasks_filter_kwargs=tasks_filter_kwargs,
             tasks_exclude_kwargs=tasks_exclude_kwargs,
             fields_filter_kwargs=fields_filter_kwargs,
         )
-        return {field.api_name: field.markdown_value for field in fields}
+        return {
+            field.api_name: (
+                '' if field.is_hidden else field.markdown_value
+            )
+            for field in fields
+        }
 
     def get_kickoff_fields_markdown_values(
         self,
@@ -152,12 +164,18 @@ class WorkflowMixin(models.Model):
     ) -> Dict[str, str]:
 
         """ Returns kickoff fields markdown representations
-            mapped by field api_name {field.api_name: str} """
+            mapped by field api_name {field.api_name: str}
+            Hidden fields return empty string. """
 
         fields = self.get_kickoff_output_fields(
             fields_filter_kwargs=fields_filter_kwargs,
         )
-        return {field.api_name: field.markdown_value for field in fields}
+        return {
+            field.api_name: (
+                '' if field.is_hidden else field.markdown_value
+            )
+            for field in fields
+        }
 
 
 class TaskMixin(models.Model):

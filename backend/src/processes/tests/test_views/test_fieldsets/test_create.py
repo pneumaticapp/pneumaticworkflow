@@ -16,7 +16,13 @@ from src.processes.enums import (
     LabelPosition,
 )
 
-from src.processes.messages.template import MSG_PT_0079
+from src.processes.messages.fieldset import MSG_FS_0022, MSG_FS_0023
+from src.processes.messages.template import (
+    MSG_PT_0079,
+    MSG_PT_0081,
+    MSG_PT_0083,
+)
+from src.processes.models.templates.fieldset import FieldsetTemplate
 from src.processes.services.fieldsets.fieldset import (
     FieldSetTemplateService,
 )
@@ -839,6 +845,350 @@ def test_create__field_rule__field_null__validation_error(
     create_shared_fieldset_mock.assert_not_called()
 
 
+def test_create__validator_own_field__ok(api_client):
+
+    """ VALIDATOR rule may explicitly reference its own field """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Validator Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'name': 'Value must be yes',
+                        'type': FieldRuleType.VALIDATOR,
+                        'message': 'Value is invalid',
+                        'groups_or': [
+                            {
+                                'groups_and': [
+                                    {
+                                        'field': 'f-1',
+                                        'operator': FieldRuleOperator.EQUAL,
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 201
+    ruleset_data = response.data['fields'][0]['rulesets'][0]
+    assert ruleset_data['type'] == FieldRuleType.VALIDATOR
+    group_and_data = ruleset_data['groups_or'][0]['groups_and'][0]
+    assert group_and_data['field'] == 'f-1'
+
+
+def test_create__show_self_reference__validation_error(api_client):
+
+    """ SHOW rule that reads its own field returns 400, nothing is saved """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Self Reference Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'name': 'Show when self = yes',
+                        'type': FieldRuleType.SHOW,
+                        'groups_or': [
+                            {
+                                'groups_and': [
+                                    {
+                                        'field': 'f-1',
+                                        'operator': FieldRuleOperator.EQUAL,
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_PT_0083
+    assert not FieldsetTemplate.objects.filter(account=account).exists()
+
+
+def test_create__show_nonexistent_field__validation_error(api_client):
+
+    """ SHOW rule with a nonexistent field returns 400, nothing is saved """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Ghost Reference Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'name': 'Show when ghost = yes',
+                        'type': FieldRuleType.SHOW,
+                        'groups_or': [
+                            {
+                                'groups_and': [
+                                    {
+                                        'field': 'nonexistent-field',
+                                        'operator': FieldRuleOperator.EQUAL,
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_PT_0081(field='nonexistent-field')
+    assert not FieldsetTemplate.objects.filter(account=account).exists()
+
+
+def test_create__show_forward_field_reference__ok(api_client):
+
+    """Regression: a Show rule on field-1 referencing field-2 (which
+    appears later in the payload) must succeed because validation
+    runs after all fields are created."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Forward Reference Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'name': 'Show when f-2 = yes',
+                        'type': FieldRuleType.SHOW,
+                        'groups_or': [
+                            {
+                                'groups_and': [
+                                    {
+                                        'field': 'f-2',
+                                        'operator': (
+                                            FieldRuleOperator.EQUAL
+                                        ),
+                                        'value': 'yes',
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            {
+                'name': 'Field 2',
+                'type': FieldType.STRING,
+                'order': 2,
+                'api_name': 'f-2',
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 201
+    fieldset = FieldsetTemplate.objects.get(account=account)
+    assert fieldset.fields.count() == 2
+    field_1 = fieldset.fields.get(api_name='f-1')
+    assert field_1.rulesets.count() == 1
+
+
+def test_create__duplicate_field_ruleset_api_name__validation_error(
+    api_client,
+):
+
+    """ Duplicate api_name in rulesets of one field returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    ruleset_data = {
+        'api_name': 'dup-ruleset',
+        'name': 'Rule',
+        'type': FieldRuleType.VALIDATOR,
+        'message': 'Value is invalid',
+        'groups_or': [],
+    }
+    data = {
+        'name': 'Dup Field Ruleset Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [ruleset_data, ruleset_data],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 400
+    assert 'dup-ruleset' in str(response.data['message'])
+    assert not FieldsetTemplate.objects.filter(account=account).exists()
+
+
+def test_create__duplicate_ruleset_api_name__validation_error(api_client):
+
+    """ Duplicate api_name in fieldset rulesets returns 400 """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Dup Ruleset Fieldset',
+        'fields': [
+            {
+                'name': 'Number 1',
+                'type': FieldType.NUMBER,
+                'order': 1,
+                'api_name': 'f-1',
+            },
+        ],
+        'rulesets': [
+            {
+                'api_name': 'dup-ruleset',
+                'message': 'Sum 1',
+                'fields': ['f-1'],
+                'groups_or': [
+                    {
+                        'groups_and': [
+                            {
+                                'operator': FieldSetRuleOperator.SUM_EQUAL,
+                                'value': '10',
+                            },
+                        ],
+                    },
+                ],
+            },
+            {
+                'api_name': 'dup-ruleset',
+                'message': 'Sum 2',
+                'fields': ['f-1'],
+                'groups_or': [
+                    {
+                        'groups_and': [
+                            {
+                                'operator': FieldSetRuleOperator.SUM_EQUAL,
+                                'value': '20',
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0023(api_name='dup-ruleset')
+    assert not FieldsetTemplate.objects.filter(account=account).exists()
+
+
+def test_create__sum_rule_empty_fields__validation_error(api_client):
+
+    """ Sum rule without fields returns 400, nothing is saved """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Empty Sum Fieldset',
+        'fields': [
+            {
+                'name': 'Number 1',
+                'type': FieldType.NUMBER,
+                'order': 1,
+                'api_name': 'f-1',
+            },
+        ],
+        'rulesets': [
+            {
+                'message': 'Sum must be 10',
+                'fields': [],
+                'groups_or': [
+                    {
+                        'groups_and': [
+                            {
+                                'operator': FieldSetRuleOperator.SUM_EQUAL,
+                                'value': '10',
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0022
+    assert not FieldsetTemplate.objects.filter(account=account).exists()
+
+
 def test_create__field_rule_missing_groups_or__validation_error(
     api_client,
     mocker,
@@ -1240,3 +1590,101 @@ def test_create__field_rule_show_file_field__ok(api_client, mocker):
     assert group_and_payload['field'] == source_api_name
     assert group_and_payload['operator'] == FieldRuleOperator.EXIST
     assert group_and_payload['value'] is None
+
+
+def test_create__duplicate_field_api_name__validation_error(api_client):
+
+    """Regression: duplicate field api_name on POST /fieldsets
+    must return 400, not 500 IntegrityError."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Dup Field Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.NUMBER,
+                'order': 1,
+                'api_name': 'dup-field',
+            },
+            {
+                'name': 'Field 2',
+                'type': FieldType.TEXT,
+                'order': 2,
+                'api_name': 'dup-field',
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 400
+    assert 'dup-field' in str(response.data['message'])
+    assert not FieldsetTemplate.objects.filter(
+        account=account,
+    ).exists()
+
+
+def test_create__cross_field_dup_ruleset_api_name__validation_error(
+    api_client,
+):
+
+    """Regression: same ruleset api_name on different fields in
+    POST /fieldsets must return 400."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    data = {
+        'name': 'Cross Dup Ruleset Fieldset',
+        'fields': [
+            {
+                'name': 'Field 1',
+                'type': FieldType.STRING,
+                'order': 1,
+                'api_name': 'f-1',
+                'rulesets': [
+                    {
+                        'api_name': 'dup-ruleset',
+                        'name': 'Rule 1',
+                        'type': FieldRuleType.VALIDATOR,
+                        'message': 'Invalid',
+                        'groups_or': [],
+                    },
+                ],
+            },
+            {
+                'name': 'Field 2',
+                'type': FieldType.STRING,
+                'order': 2,
+                'api_name': 'f-2',
+                'rulesets': [
+                    {
+                        'api_name': 'dup-ruleset',
+                        'name': 'Rule 2',
+                        'type': FieldRuleType.VALIDATOR,
+                        'message': 'Invalid',
+                        'groups_or': [],
+                    },
+                ],
+            },
+        ],
+    }
+    api_client.token_authenticate(user=user)
+
+    # act
+    response = api_client.post('/fieldsets', data=data)
+
+    # assert
+    assert response.status_code == 400
+    assert response.data['message'] == MSG_FS_0023(
+        api_name='dup-ruleset',
+    )
+    assert not FieldsetTemplate.objects.filter(
+        account=account,
+    ).exists()

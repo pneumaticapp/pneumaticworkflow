@@ -10,8 +10,11 @@ class NumberResolver(Resolver):
         self.predicate_value = (
             Decimal(self._predicate.value) if self._predicate.value else None
         )
-        field = TaskField.objects.get(
+        self._field = TaskField.objects.get(
             workflow_id=self._workflow_id,
             api_name=self._predicate.field,
         )
-        self.field_value = Decimal(field.value) if field.value else None
+        self.field_value = (
+            Decimal(self._field.value)
+            if self._field.value else None
+        )

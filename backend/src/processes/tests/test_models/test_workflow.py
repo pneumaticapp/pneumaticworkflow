@@ -486,3 +486,123 @@ def test_get_tasks_output_fields__fields_filter__ok():
     # assert
     assert result.count() == 1
     assert result[0] == field_1
+
+
+def test_get_fields_markdown_values__hidden_field__empty_string():
+
+    """Hidden field returns empty string instead of its value."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    workflow = create_test_workflow(user=user)
+    task = workflow.tasks.get(number=1)
+    TaskField.objects.create(
+        name='Visible',
+        type=FieldType.STRING,
+        api_name='visible-1',
+        value='public data',
+        markdown_value='public data',
+        is_hidden=False,
+        task=task,
+        workflow=workflow,
+        account=account,
+    )
+    TaskField.objects.create(
+        name='Secret',
+        type=FieldType.STRING,
+        api_name='secret-1',
+        value='secret data',
+        markdown_value='secret data',
+        is_hidden=True,
+        task=task,
+        workflow=workflow,
+        account=account,
+    )
+
+    # act
+    result = workflow.get_fields_markdown_values()
+
+    # assert
+    assert result['visible-1'] == 'public data'
+    assert result['secret-1'] == ''
+
+
+def test_get_kickoff_fields_markdown_values__hidden_field__empty_string():
+
+    """Hidden kickoff field returns empty string."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    workflow = create_test_workflow(user=user)
+    kickoff = workflow.kickoff.get()
+    TaskField.objects.create(
+        name='Visible',
+        type=FieldType.STRING,
+        api_name='visible-1',
+        value='public data',
+        markdown_value='public data',
+        is_hidden=False,
+        kickoff=kickoff,
+        workflow=workflow,
+        account=account,
+    )
+    TaskField.objects.create(
+        name='Secret',
+        type=FieldType.STRING,
+        api_name='secret-1',
+        value='secret data',
+        markdown_value='secret data',
+        is_hidden=True,
+        kickoff=kickoff,
+        workflow=workflow,
+        account=account,
+    )
+
+    # act
+    result = workflow.get_kickoff_fields_markdown_values()
+
+    # assert
+    assert result['visible-1'] == 'public data'
+    assert result['secret-1'] == ''
+
+
+def test_get_kickoff_fields_values__hidden_field__empty_string():
+
+    """Hidden kickoff field returns empty string in values dict."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    workflow = create_test_workflow(user=user)
+    kickoff = workflow.kickoff.get()
+    TaskField.objects.create(
+        name='Visible',
+        type=FieldType.STRING,
+        api_name='visible-1',
+        value='public data',
+        markdown_value='public data',
+        is_hidden=False,
+        kickoff=kickoff,
+        workflow=workflow,
+        account=account,
+    )
+    TaskField.objects.create(
+        name='Secret',
+        type=FieldType.STRING,
+        api_name='secret-1',
+        value='secret data',
+        markdown_value='secret data',
+        is_hidden=True,
+        kickoff=kickoff,
+        workflow=workflow,
+        account=account,
+    )
+
+    # act
+    result = workflow.get_kickoff_fields_values()
+
+    # assert
+    assert result['visible-1'] == 'public data'
+    assert result['secret-1'] == ''

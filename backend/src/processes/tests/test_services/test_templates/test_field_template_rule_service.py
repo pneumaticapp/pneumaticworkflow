@@ -19,6 +19,9 @@ from src.processes.models.templates.fields import (
 from src.processes.models.templates.fieldset import (
     FieldsetTemplate,
 )
+from src.processes.serializers.templates.field_rule import (
+    FieldTemplateRuleSetSerializer,
+)
 from src.processes.services.exceptions import (
     FieldTemplateRuleSetServiceException,
 )
@@ -299,15 +302,24 @@ def test__validate__allowed_operator__ok(field_type, operator):
     account = create_test_account()
     user = create_test_owner(account=account)
     template = create_test_template(user=user)
-    field = FieldTemplate.objects.create(
+    source_field = FieldTemplate.objects.create(
         account=account,
         template=template,
-        name='Field',
+        name='Source',
         type=field_type,
         order=1,
+        api_name='source-field',
+    )
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=2,
+        api_name='target-field',
     )
     ruleset = FieldTemplateRuleSet.objects.create(
-        field=field,
+        field=target_field,
         account=account,
         template=template,
         name='Ruleset',
@@ -322,7 +334,7 @@ def test__validate__allowed_operator__ok(field_type, operator):
         group_or=group_or,
         account=account,
         template=template,
-        field=field.api_name,
+        field=source_field.api_name,
         operator=operator,
         value='1',
     )
@@ -368,15 +380,24 @@ def test__validate__operator_not_allowed__raise_exception(
     account = create_test_account()
     user = create_test_owner(account=account)
     template = create_test_template(user=user)
-    field = FieldTemplate.objects.create(
+    source_field = FieldTemplate.objects.create(
         account=account,
         template=template,
-        name='Field',
+        name='Source',
         type=field_type,
         order=1,
+        api_name='source-field',
+    )
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=2,
+        api_name='target-field',
     )
     ruleset = FieldTemplateRuleSet.objects.create(
-        field=field,
+        field=target_field,
         account=account,
         template=template,
         type=FieldRuleType.SHOW,
@@ -390,7 +411,7 @@ def test__validate__operator_not_allowed__raise_exception(
         group_or=group_or,
         account=account,
         template=template,
-        field=field.api_name,
+        field=source_field.api_name,
         operator=operator,
         value='1',
     )
@@ -407,7 +428,7 @@ def test__validate__operator_not_allowed__raise_exception(
 
     # assert
     assert ex.value.message == pt_messages.MSG_PT_0078(
-        field=field.name,
+        field=source_field.name,
         operator=operator,
         field_type=field_type,
     )
@@ -789,16 +810,24 @@ def test__create_group_and__field_and_value_provided__ok():
     account = create_test_account()
     user = create_test_owner(account=account)
     template = create_test_template(user=user)
-    field = FieldTemplate.objects.create(
+    source_field = FieldTemplate.objects.create(
         account=account,
         template=template,
-        name='Field',
+        name='Source',
         type=FieldType.STRING,
         order=1,
-        api_name='field-1',
+        api_name='source-field',
+    )
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=2,
+        api_name='target-field',
     )
     ruleset = FieldTemplateRuleSet.objects.create(
-        field=field,
+        field=target_field,
         account=account,
         template=template,
         type=FieldRuleType.SHOW,
@@ -810,7 +839,7 @@ def test__create_group_and__field_and_value_provided__ok():
     )
     value = 'yes'
     group_and_data = {
-        'field': field.api_name,
+        'field': source_field.api_name,
         'operator': FieldRuleOperator.CONTAIN,
         'value': value,
         'value_type': FieldRuleValueType.USER,
@@ -829,7 +858,7 @@ def test__create_group_and__field_and_value_provided__ok():
     )
 
     # assert
-    assert result.field == field.api_name
+    assert result.field == source_field.api_name
     assert result.operator == FieldRuleOperator.CONTAIN
     assert result.value == value
     assert result.value_type == FieldRuleValueType.USER
@@ -845,16 +874,24 @@ def test__update_group_and__default_params__ok():
     account = create_test_account()
     user = create_test_owner(account=account)
     template = create_test_template(user=user)
-    field = FieldTemplate.objects.create(
+    source_field = FieldTemplate.objects.create(
         account=account,
         template=template,
-        name='Field',
+        name='Source',
         type=FieldType.STRING,
         order=1,
-        api_name='field-1',
+        api_name='source-field',
+    )
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=2,
+        api_name='target-field',
     )
     ruleset = FieldTemplateRuleSet.objects.create(
-        field=field,
+        field=target_field,
         account=account,
         template=template,
         type=FieldRuleType.SHOW,
@@ -868,7 +905,7 @@ def test__update_group_and__default_params__ok():
         group_or=group_or,
         account=account,
         template=template,
-        field=field.api_name,
+        field=source_field.api_name,
         operator=FieldRuleOperator.EQUAL,
         value='yes',
     )
@@ -889,7 +926,7 @@ def test__update_group_and__default_params__ok():
     # assert
     group_and.refresh_from_db()
     assert result == group_and
-    assert group_and.field == field.api_name
+    assert group_and.field == source_field.api_name
     assert group_and.operator == FieldRuleOperator.EQUAL
     assert group_and.value == 'yes'
 
@@ -931,9 +968,16 @@ def test__update_group_and__field_in_payload__ok():
         operator=FieldRuleOperator.EQUAL,
         value='yes',
     )
-    new_field = 'field-2'
+    field_2 = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Field 2',
+        type=FieldType.STRING,
+        order=2,
+        api_name='field-2',
+    )
     group_and_data = {
-        'field': new_field,
+        'field': field_2.api_name,
     }
     service = FieldTemplateRuleSetService(
         user=user,
@@ -951,7 +995,7 @@ def test__update_group_and__field_in_payload__ok():
     # assert
     group_and.refresh_from_db()
     assert result == group_and
-    assert group_and.field == new_field
+    assert group_and.field == field_2.api_name
     assert group_and.operator == FieldRuleOperator.EQUAL
     assert group_and.value == 'yes'
 
@@ -966,16 +1010,24 @@ def test__update_group_and__operator_in_payload__ok():
     account = create_test_account()
     user = create_test_owner(account=account)
     template = create_test_template(user=user)
-    field = FieldTemplate.objects.create(
+    source_field = FieldTemplate.objects.create(
         account=account,
         template=template,
-        name='Field',
+        name='Source',
         type=FieldType.STRING,
         order=1,
-        api_name='field-1',
+        api_name='source-field',
+    )
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=2,
+        api_name='target-field',
     )
     ruleset = FieldTemplateRuleSet.objects.create(
-        field=field,
+        field=target_field,
         account=account,
         template=template,
         type=FieldRuleType.SHOW,
@@ -989,7 +1041,7 @@ def test__update_group_and__operator_in_payload__ok():
         group_or=group_or,
         account=account,
         template=template,
-        field=field.api_name,
+        field=source_field.api_name,
         operator=FieldRuleOperator.EQUAL,
         value='yes',
     )
@@ -1014,7 +1066,7 @@ def test__update_group_and__operator_in_payload__ok():
     group_and.refresh_from_db()
     assert result == group_and
     assert group_and.operator == operator
-    assert group_and.field == field.api_name
+    assert group_and.field == source_field.api_name
     assert group_and.value == 'yes'
 
 
@@ -1028,16 +1080,24 @@ def test__update_group_and__value_in_payload__ok():
     account = create_test_account()
     user = create_test_owner(account=account)
     template = create_test_template(user=user)
-    field = FieldTemplate.objects.create(
+    source_field = FieldTemplate.objects.create(
         account=account,
         template=template,
-        name='Field',
+        name='Source',
         type=FieldType.STRING,
         order=1,
-        api_name='field-1',
+        api_name='source-field',
+    )
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=2,
+        api_name='target-field',
     )
     ruleset = FieldTemplateRuleSet.objects.create(
-        field=field,
+        field=target_field,
         account=account,
         template=template,
         type=FieldRuleType.SHOW,
@@ -1051,7 +1111,7 @@ def test__update_group_and__value_in_payload__ok():
         group_or=group_or,
         account=account,
         template=template,
-        field=field.api_name,
+        field=source_field.api_name,
         operator=FieldRuleOperator.EQUAL,
         value='yes',
     )
@@ -1076,7 +1136,7 @@ def test__update_group_and__value_in_payload__ok():
     group_and.refresh_from_db()
     assert result == group_and
     assert group_and.value == value
-    assert group_and.field == field.api_name
+    assert group_and.field == source_field.api_name
     assert group_and.operator == FieldRuleOperator.EQUAL
 
 
@@ -1117,11 +1177,18 @@ def test__update_group_and__all_fields_in_payload__ok():
         operator=FieldRuleOperator.EQUAL,
         value='yes',
     )
-    new_field = 'field-2'
+    field_2 = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Field 2',
+        type=FieldType.STRING,
+        order=2,
+        api_name='field-2',
+    )
     operator = FieldRuleOperator.CONTAIN
     value = '10'
     group_and_data = {
-        'field': new_field,
+        'field': field_2.api_name,
         'operator': operator,
         'value': value,
         'value_type': FieldRuleValueType.GROUP,
@@ -1142,7 +1209,7 @@ def test__update_group_and__all_fields_in_payload__ok():
     # assert
     group_and.refresh_from_db()
     assert result == group_and
-    assert group_and.field == new_field
+    assert group_and.field == field_2.api_name
     assert group_and.operator == operator
     assert group_and.value == value
     assert group_and.value_type == FieldRuleValueType.GROUP
@@ -2493,3 +2560,249 @@ def test_partial_update__groups_or_is_not_none__ok(mocker):
     assert result == ruleset
     assert ruleset.order == order
     set_groups_or_mock.assert_called_once_with(groups_or_data=groups_or)
+
+
+def test__validate__source_field_not_found__raises():
+
+    """
+
+    Show rule references a field that does not exist
+    in the template. Must raise, not silently skip.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user)
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=1,
+        api_name='target-field',
+    )
+    ruleset = FieldTemplateRuleSet.objects.create(
+        field=target_field,
+        account=account,
+        template=template,
+        name='Show when ghost = yes',
+        type=FieldRuleType.SHOW,
+    )
+    group_or = FieldTemplateRuleGroupOr.objects.create(
+        ruleset=ruleset,
+        account=account,
+        template=template,
+    )
+    group_and = FieldTemplateRuleGroupAnd.objects.create(
+        group_or=group_or,
+        account=account,
+        template=template,
+        field='nonexistent-field',
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+    )
+    service = FieldTemplateRuleSetService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=ruleset,
+    )
+
+    # act & assert
+    with pytest.raises(FieldTemplateRuleSetServiceException):
+        service._validate(group_and=group_and)
+
+
+def test__validate__source_field_exists__ok():
+
+    """
+
+    Show rule references an existing field.
+    Validation must pass without error.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user)
+    source_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Source',
+        type=FieldType.STRING,
+        order=0,
+        api_name='source-field',
+    )
+    target_field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Target',
+        type=FieldType.STRING,
+        order=1,
+        api_name='target-field',
+    )
+    ruleset = FieldTemplateRuleSet.objects.create(
+        field=target_field,
+        account=account,
+        template=template,
+        name='Show when source = yes',
+        type=FieldRuleType.SHOW,
+    )
+    group_or = FieldTemplateRuleGroupOr.objects.create(
+        ruleset=ruleset,
+        account=account,
+        template=template,
+    )
+    group_and = FieldTemplateRuleGroupAnd.objects.create(
+        group_or=group_or,
+        account=account,
+        template=template,
+        field=source_field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+    )
+    service = FieldTemplateRuleSetService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=ruleset,
+    )
+
+    # act — must not raise
+    service._validate(group_and=group_and)
+
+
+def test__serializer_validate__validator_no_message__raises():
+
+    """
+
+    Validator ruleset without message must be rejected
+    by the serializer.
+
+    """
+
+    # arrange
+    data = {
+        'name': 'Check positive',
+        'type': FieldRuleType.VALIDATOR,
+        'message': '',
+        'order': 0,
+        'groups_or': [],
+    }
+    serializer = FieldTemplateRuleSetSerializer(data=data)
+
+    # act
+    is_valid = serializer.is_valid()
+
+    # assert
+    assert is_valid is False
+
+
+def test__serializer_validate__validator_with_message__ok():
+
+    """
+
+    Validator ruleset with message must pass validation.
+
+    """
+
+    # arrange
+    data = {
+        'name': 'Check positive',
+        'type': FieldRuleType.VALIDATOR,
+        'message': 'Value must be positive',
+        'order': 0,
+        'groups_or': [],
+    }
+    serializer = FieldTemplateRuleSetSerializer(data=data)
+
+    # act
+    is_valid = serializer.is_valid()
+
+    # assert
+    assert is_valid is True
+
+
+def test__serializer_validate__show_no_message__ok():
+
+    """
+
+    Show ruleset does not require message — must pass.
+
+    """
+
+    # arrange
+    data = {
+        'name': 'Show when yes',
+        'type': FieldRuleType.SHOW,
+        'message': '',
+        'order': 0,
+        'groups_or': [],
+    }
+    serializer = FieldTemplateRuleSetSerializer(data=data)
+
+    # act
+    is_valid = serializer.is_valid()
+
+    # assert
+    assert is_valid is True
+
+
+def test__validate__self_reference__raises():
+
+    """
+
+    Show rule where source field == target field
+    (self-reference) must be rejected.
+
+    """
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user)
+    field = FieldTemplate.objects.create(
+        account=account,
+        template=template,
+        name='Field A',
+        type=FieldType.STRING,
+        order=1,
+        api_name='field-a',
+    )
+    ruleset = FieldTemplateRuleSet.objects.create(
+        field=field,
+        account=account,
+        template=template,
+        name='Show when self = yes',
+        type=FieldRuleType.SHOW,
+    )
+    group_or = FieldTemplateRuleGroupOr.objects.create(
+        ruleset=ruleset,
+        account=account,
+        template=template,
+    )
+    group_and = FieldTemplateRuleGroupAnd.objects.create(
+        group_or=group_or,
+        account=account,
+        template=template,
+        field=field.api_name,
+        operator=FieldRuleOperator.EQUAL,
+        value='yes',
+    )
+    service = FieldTemplateRuleSetService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=ruleset,
+    )
+
+    # act & assert
+    with pytest.raises(
+        FieldTemplateRuleSetServiceException,
+    ) as exc_info:
+        service._validate(group_and=group_and)
+
+    assert exc_info.value.message == pt_messages.MSG_PT_0083
