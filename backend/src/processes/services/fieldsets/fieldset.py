@@ -1,4 +1,5 @@
 # ruff: noqa: PLC0415
+import contextlib
 from copy import deepcopy
 from typing import Dict, List, Optional
 
@@ -186,7 +187,10 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
         self._validate_rulesets()
 
     def _validate_rulesets(self):
-        for ruleset in self.instance.rulesets.all():
+        for ruleset in list(self.instance.rulesets.all()):
+            if not ruleset.fields.exists():
+                ruleset.delete()
+                continue
             service = FieldsetTemplateRuleSetService(
                 user=self.user,
                 is_superuser=self.is_superuser,
@@ -323,6 +327,8 @@ class FieldSetTemplateService(TemplateRulesetsMixin, BaseModelService):
                 fields_api_names.add(field.api_name)
 
         self.instance.fields.exclude(api_name__in=fields_api_names).delete()
+        with contextlib.suppress(AttributeError, KeyError):
+            del self.instance._prefetched_objects_cache['fields']
 
     def partial_update(
         self,

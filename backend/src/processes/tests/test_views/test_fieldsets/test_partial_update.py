@@ -1982,3 +1982,72 @@ def test_partial_update__delete_one_sum_ruleset__ok(
     assert fieldset.rulesets.count() == 1
     ruleset_keep.refresh_from_db()
     assert ruleset_keep.fields.count() == 2
+
+
+def test_partial_update__delete_sum_fields_no_rulesets__ok(
+    api_client,
+):
+
+    """Regression: removing all sum-rule fields without sending
+    rulesets must auto-delete the orphaned sum ruleset instead
+    of returning 400 MSG_FS_0022."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    fieldset = create_test_shared_fieldset(account=account)
+    field_num = FieldTemplate.objects.create(
+        name='Amount',
+        type=FieldType.NUMBER,
+        fieldset=fieldset,
+        order=1,
+        api_name='amount-1',
+        account=account,
+    )
+    FieldTemplate.objects.create(
+        name='Note',
+        type=FieldType.TEXT,
+        fieldset=fieldset,
+        order=2,
+        api_name='note-1',
+        account=account,
+    )
+    ruleset = FieldSetTemplateRuleSet.objects.create(
+        fieldset=fieldset,
+        account=account,
+        api_name='sum-1',
+        message='Sum must be 10',
+    )
+    ruleset.fields.set([field_num])
+    group_or = FieldSetTemplateRuleGroupOr.objects.create(
+        ruleset=ruleset,
+        account=account,
+        api_name='gor-1',
+    )
+    FieldSetTemplateRuleGroupAnd.objects.create(
+        group_or=group_or,
+        account=account,
+        api_name='gand-1',
+        operator=FieldSetRuleOperator.SUM_EQUAL,
+        value='10',
+    )
+    api_client.token_authenticate(user=user)
+
+    # act — remove num field, keep only text; no rulesets in payload
+    response = api_client.patch(
+        f'/fieldsets/{fieldset.id}',
+        data={
+            'fields': [
+                {
+                    'name': 'Note',
+                    'type': FieldType.TEXT,
+                    'order': 1,
+                    'api_name': 'note-1',
+                },
+            ],
+        },
+    )
+
+    # assert
+    assert response.status_code == 200
+    assert fieldset.rulesets.count() == 0
