@@ -689,7 +689,7 @@ class TestUpdateTaskFields:
         assert field_data['type'] == field.type
         assert field_data['is_required'] == field.is_required
 
-    def test_update__fields_with_equal_api_names__save_last(
+    def test_update__fields_with_equal_api_names__validation_error(
         self,
         mocker,
         api_client,
@@ -708,7 +708,7 @@ class TestUpdateTaskFields:
             is_active=True,
         )
         task = template.tasks.first()
-        field = FieldTemplate.objects.create(
+        FieldTemplate.objects.create(
             name='Name',
             type=FieldType.STRING,
             task=task,
@@ -761,10 +761,10 @@ class TestUpdateTaskFields:
                             },
                             {
                                 'api_name': field_api_name,
-                                'name': field.name,
-                                'type': field.type,
+                                'name': 'Name',
+                                'type': FieldType.STRING,
                                 'order': 2,
-                                'is_required': field.is_required,
+                                'is_required': False,
                             },
                         ],
                     },
@@ -773,13 +773,13 @@ class TestUpdateTaskFields:
         )
 
         # assert
-        assert response.status_code == 200
-        assert len(response.data['tasks'][0]['fields']) == 1
-        field_data = response.data['tasks'][0]['fields'][0]
-        assert field_data['api_name'] == field.api_name
-        assert field_data['type'] == field.type
-        assert field_data['order'] == 2
-        assert field_data['is_required'] == field.is_required
+        assert response.status_code == 400
+        message = messages.MSG_PT_0050(
+            name=step_name,
+            field_name='Name',
+            api_name=field_api_name,
+        )
+        assert response.data['message'] == message
 
     @pytest.mark.parametrize(
         'field_type', FieldType.TYPES_WITH_SELECTIONS,

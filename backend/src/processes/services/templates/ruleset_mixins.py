@@ -1,3 +1,4 @@
+import contextlib
 from typing import Dict, List
 
 from src.processes.messages.fieldset import MSG_FS_0023
@@ -59,7 +60,7 @@ class TemplateRulesetsMixin:
                     auth_type=self.auth_type,
                     instance=existing_rulesets[ruleset_api_name],
                 )
-                service.partial_update(**ruleset_data)
+                service.partial_update(**dict(ruleset_data))
                 ruleset_api_names.add(ruleset_api_name)
             else:
                 ruleset = self.create_ruleset(ruleset_data)
@@ -68,6 +69,8 @@ class TemplateRulesetsMixin:
         self.instance.rulesets.exclude(
             api_name__in=ruleset_api_names,
         ).delete()
+        with contextlib.suppress(AttributeError, KeyError):
+            del self.instance._prefetched_objects_cache['rulesets']
 
 
 class RuleGroupsSyncMixin:

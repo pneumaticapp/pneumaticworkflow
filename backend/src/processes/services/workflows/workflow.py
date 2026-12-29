@@ -261,7 +261,7 @@ class WorkflowService(
                 service = FieldRuleCheckService(
                     field, user.timezone,
                 )
-                service.apply_rulesets(
+                service.apply_show_rules(
                     field_rules,
                     fields_by_api_name=fields_by_api_name,
                 )
@@ -269,6 +269,18 @@ class WorkflowService(
                     changed = True
                     if field not in fields_to_update:
                         fields_to_update.append(field)
+
+        for field_rules in rules_by_field.values():
+            field = fields_by_api_name[
+                field_rules[0].field.api_name
+            ]
+            service = FieldRuleCheckService(
+                field, user.timezone,
+            )
+            service.apply_validators(
+                field_rules,
+                fields_by_api_name=fields_by_api_name,
+            )
 
         fields_with_show = {
             field_id

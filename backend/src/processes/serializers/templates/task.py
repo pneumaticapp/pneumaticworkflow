@@ -351,6 +351,33 @@ class TaskTemplateSerializer(
                         api_name=api_name,
                     )
 
+    def additional_validate_fields(
+        self,
+        value,
+        data,
+        **kwargs,
+    ):
+        if not value:
+            return
+        seen = set()
+        for field_data in value:
+            api_name = field_data.get('api_name')
+            if api_name:
+                if api_name in seen:
+                    self.raise_validation_error(
+                        message=messages.MSG_PT_0050(
+                            name=data.get(
+                                'name', 'Task',
+                            ),
+                            field_name=field_data.get(
+                                'name',
+                            ),
+                            api_name=api_name,
+                        ),
+                        api_name=data.get('api_name'),
+                    )
+                seen.add(api_name)
+
     def create_or_update_instance(
         self,
         validated_data: Dict[str, Any],

@@ -221,7 +221,7 @@ def test_create__kickoff_field_is_hidden__ok(api_client):
     assert field.is_required is False
 
 
-def test_create__fields_with_equal_api_names__save_last(api_client):
+def test_create__fields_with_equal_api_names__validation_error(api_client):
     # arrange
     user = create_test_user()
     api_client.token_authenticate(user)
@@ -266,10 +266,13 @@ def test_create__fields_with_equal_api_names__save_last(api_client):
         ],
     })
     # assert
-    assert response.status_code == 200
-    assert len(response.data['kickoff']['fields']) == 1
-    data = response.data['kickoff']['fields'][0]
-    assert data['api_name'] == request_data['api_name']
+    assert response.status_code == 400
+    message = messages.MSG_PT_0050(
+        name='Kickoff',
+        field_name=field_name,
+        api_name=field_api_name,
+    )
+    assert response.data['message'] == message
 
 
 @pytest.mark.parametrize(

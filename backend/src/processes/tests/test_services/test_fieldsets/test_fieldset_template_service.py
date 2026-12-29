@@ -1,5 +1,7 @@
 import pytest
 
+from rest_framework.exceptions import ValidationError
+
 from src.authentication.enums import AuthTokenType
 from src.processes.enums import (
     FieldRuleOperator,
@@ -1095,6 +1097,101 @@ def test_update_rules__existing_rule__ok(mocker):
     # assert
     partial_update_mock.assert_called_once_with(**ruleset_data)
     create_ruleset_mock.assert_not_called()
+
+
+def test_update_rules__existing_rule_empty_fields__passed(
+    mocker,
+):
+
+    """Explicit fields=[] must reach partial_update so the M2M
+    is cleared and _validate_rulesets raises on the orphan."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user, tasks_count=1)
+    fieldset = FieldsetTemplate.objects.create(
+        template=template,
+        account=account,
+        name='Fieldset',
+    )
+    ruleset = FieldSetTemplateRuleSet.objects.create(
+        account=account,
+        fieldset=fieldset,
+        api_name='ruleset-1',
+    )
+    service = FieldSetTemplateService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=fieldset,
+    )
+    partial_update_mock = mocker.patch(
+        'src.processes.services.fieldsets.fieldset.'
+        'FieldsetTemplateRuleSetService.partial_update',
+    )
+    ruleset_data = {
+        'api_name': ruleset.api_name,
+        'fields': [],
+        'groups_or': [],
+    }
+
+    # act
+    service.update_rulesets(rulesets_data=[ruleset_data])
+
+    # assert — 'fields: []' is forwarded so M2M gets cleared
+    partial_update_mock.assert_called_once_with(
+        api_name=ruleset.api_name,
+        fields=[],
+        groups_or=[],
+    )
+
+
+def test_update_rules__existing_rule_nonempty_fields__passed(
+    mocker,
+):
+
+    """Non-empty fields must be forwarded to partial_update."""
+
+    # arrange
+    account = create_test_account()
+    user = create_test_owner(account=account)
+    template = create_test_template(user=user, tasks_count=1)
+    fieldset = FieldsetTemplate.objects.create(
+        template=template,
+        account=account,
+        name='Fieldset',
+    )
+    ruleset = FieldSetTemplateRuleSet.objects.create(
+        account=account,
+        fieldset=fieldset,
+        api_name='ruleset-1',
+    )
+    service = FieldSetTemplateService(
+        user=user,
+        is_superuser=False,
+        auth_type=AuthTokenType.USER,
+        instance=fieldset,
+    )
+    partial_update_mock = mocker.patch(
+        'src.processes.services.fieldsets.fieldset.'
+        'FieldsetTemplateRuleSetService.partial_update',
+    )
+    ruleset_data = {
+        'api_name': ruleset.api_name,
+        'fields': ['num-1', 'num-2'],
+        'groups_or': [],
+    }
+
+    # act
+    service.update_rulesets(rulesets_data=[ruleset_data])
+
+    # assert — non-empty fields must pass through
+    partial_update_mock.assert_called_once_with(
+        api_name=ruleset.api_name,
+        fields=['num-1', 'num-2'],
+        groups_or=[],
+    )
 
 
 def test_update_rules__new_rule__ok(mocker):
@@ -3066,12 +3163,12 @@ def test_get_clone__shared__emit_fieldset_cloned_only(mocker):
     fieldset_created_mock.assert_not_called()
 
 
-def test__update_fields__duplicate_api_name__last_wins():
+def test__update_fields__duplicate_api_name__validation_error():
 
     """
 
-    Two fields with the same api_name in one request.
-    The second must update the first instead of IntegrityError.
+    Two fields with the same api_name in one request
+    must raise ValidationError.
 
     """
 
@@ -3118,11 +3215,5 @@ def test__update_fields__duplicate_api_name__last_wins():
     ]
 
     # act
-    service._update_fields(fields_data=fields_data)
-
-    # assert
-    assert fieldset.fields.count() == 1
-    field = fieldset.fields.first()
-    assert field.api_name == 'field-dup'
-    assert field.name == 'Field Second'
-    assert field.is_required is True
+    with pytest.raises(ValidationError):
+        service._update_fields(fields_data=fields_data)
